@@ -12,5 +12,6 @@ Combine, short and facts-only:
 4. Sentiment snapshot for holdings and the market (`sentiment`: not built yet).
 5. Today's events (`calendar`: not built yet). Earnings inside a hold show on each risk card.
 6. Any plan with a level, out-by date, or earnings today.
+7. Earnings: for a holding or watchlist name reporting after today's close or before tomorrow's open, run `uv run dh expected-move TICKER` so the options-implied move is saved for the recap. For one that reported since yesterday's close, run `earnings-recap`.
 
 Skip any section that has nothing new. Mention unbuilt sections once, in one line.

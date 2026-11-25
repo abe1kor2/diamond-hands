@@ -10,6 +10,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from . import DISCLAIMER, __version__
+from . import earnings as earn
 from .alerts import Alert, Dispatcher
 from .analytics import Analytics, compute as compute_analytics, ext_hours_summary
 from .config import Config, ConfigError, infer_currency, load_config
@@ -474,6 +475,168 @@ def cmd_holdings(app: App, args) -> int:
     return 0
 
 
+EXPECTED_MOVES = "expected_moves.jsonl"
+
+
+def _market_today() -> date:
+    return now_utc().astimezone(earn.ET).date()
+
+
+def cmd_expected_move(app: App, args) -> int:
+    sym = args.ticker.upper()
+    if not nasdaq.covers(sym):
+        return fail(f"{sym}: options data comes from Nasdaq, which covers US listings only.")
+    note = ""
+    not_before = parse_date(args.after)
+    if not_before is None:
+        today = _market_today()
+        try:
+            dates, enote = app.earnings(sym)
+        except DataError as e:
+            dates, enote = None, str(e)
+        upcoming = [d for d in dates or [] if d >= today]
+        if upcoming:
+            d, timing = upcoming[0], earn.timing_from_note(enote)
+            not_before = earn.first_expiry_for(d, timing)
+            note = f"Covers earnings {earn.long_day(d)}, {earn.TIMING_TEXT[timing]} ({enote})."
+        else:
+            not_before = today
+            note = f"No upcoming earnings date found ({enote}); nearest expiry shown."
+    try:
+        q = app.quote(sym)
+        rows = nasdaq.fetch_chain(sym, not_before)
+    except DataError as e:
+        print(f"[{sym}] {e}")
+        return 1
+    em = earn.straddle(sym, rows, q.price, not_before, now_utc(), f"{nasdaq.SOURCE} option chain")
+    if em is None:
+        print(f"[{sym}] no priced at-the-money options expiring on or after {earn.long_day(not_before)}")
+        return 1
+    print(em.line(app.cfg.timezone))
+    if note:
+        print(note)
+    if q.market_status and q.market_status.lower() != "open":
+        print(f"Market {q.market_status.lower()}: option quotes may be stale until the next session.")
+    if not args.no_save:
+        app.store.append(EXPECTED_MOVES, em.record(), "em")
+        print(f"Saved to state/{EXPECTED_MOVES}; `dh reaction {sym}` compares against it after the report.")
+    print(f"Source: {em.source}, {q.source} quote.")
+    print(DISCLAIMER)
+    return 0
+
+
+def _ext_lines(sym: str, bars: list, reported: date, timing: str | None, base_day: date) -> list[str]:
+    """Earnings-night after-hours (vs that day's close) and next-morning pre-market (vs the prior close)."""
+    first_after = next((b.day for b in bars if b.day > base_day), None)
+    out = []
+    for x in nasdaq.extended_sessions(sym):
+        if x.day is None or x.last is None:
+            continue
+        if x.label == "after-hours" and x.day == reported and timing != "before-open":
+            ref = next((b for b in bars if b.day == x.day), None)
+        elif x.label == "pre-market" and x.day > base_day and (first_after is None or x.day == first_after):
+            ref = next((b for b in reversed(bars) if b.day < x.day), None)
+        else:
+            continue
+        if ref is None:
+            continue
+        out.append(f"{x.label.capitalize()} {earn.long_day(x.day)}: {x.text()}; last {pct(ref.close, x.last):+.1f}% vs the {fmt_day(ref.day)} close {ref.close:.2f}.")
+    return out
+
+
+def cmd_reaction(app: App, args) -> int:
+    sym = args.ticker.upper()
+    tz = app.cfg.timezone
+    gaps: list[str] = []
+    sources: set[str] = set()
+
+    reports: list[nasdaq.Report] = []
+    if nasdaq.covers(sym):
+        try:
+            reports = nasdaq.fetch_reports(sym)
+            sources.add(f"{nasdaq.SOURCE} earnings surprise table")
+        except DataError as e:
+            gaps.append(f"[{sym}] {e}")
+    today = _market_today()
+    reported = parse_date(args.reported) or next((r.reported for r in reports if r.reported <= today), None)
+    if reported is None:
+        return fail(f"{sym}: no past earnings report found. Pass --reported YYYY-MM-DD.")
+    report = next((r for r in reports if r.reported == reported), None)
+
+    timing, timing_src = args.timing, "--timing"
+    if timing is None and nasdaq.covers(sym):
+        try:
+            timing = nasdaq.report_timing(sym, reported)
+            timing_src = f"{nasdaq.SOURCE} earnings calendar"
+        except DataError as e:
+            gaps.append(f"[{sym}] {e}")
+
+    print(f"{sym} earnings reaction, {fmt_time(now_utc(), tz)}")
+    head = f"Report: {earn.long_day(reported)}, {earn.TIMING_TEXT[timing]}" + (f" ({timing_src})" if timing else "")
+    if report:
+        head += f". Fiscal quarter {report.fiscal_quarter}"
+        if report.eps is not None and report.consensus is not None:
+            head += f": EPS {report.eps:.2f} vs consensus {report.consensus:.2f}"
+            if report.surprise_pct is not None:
+                head += f" ({report.surprise_pct:+.1f}% surprise)"
+    print(head + ".")
+
+    try:
+        series = app.daily(sym)
+    except DataError as e:
+        print(f"[{sym}] {e}")
+        print(DISCLAIMER)
+        return 1
+    sources.add(f"{series.source} daily bars")
+    r = earn.reaction(series, reported, timing)
+    for line in r.lines:
+        print(line)
+
+    pre_idx = earn.pre_report_index(series.bars, reported, timing)
+    base_day = series.bars[pre_idx].day if pre_idx is not None else reported
+    if nasdaq.covers(sym) and pre_idx is not None:
+        try:
+            ext = _ext_lines(sym, series.bars, reported, timing, base_day)
+            for line in ext:
+                print(line)
+            if ext:
+                sources.add(f"{nasdaq.SOURCE} extended trading")
+        except DataError as e:
+            gaps.append(f"[{sym}] {e}")
+
+    peers = [t.strip().upper() for t in (args.peers or "").split(",") if t.strip()]
+    index = (args.index or app.cfg.sector_index.get(sym) or app.cfg.index_for(sym)).upper()
+    groups: list[list[Series]] = [[series]]
+    for group in (peers, [index]):
+        loaded = []
+        for t in dict.fromkeys(t for t in group if t != sym):
+            try:
+                loaded.append(app.daily(t))
+            except DataError as e:
+                gaps.append(f"[{t}] {e}")
+        groups.append(loaded)
+    for line in earn.session_table(groups, base_day):
+        print(line)
+
+    em = earn.snapshot_before(app.store.read(EXPECTED_MOVES), sym, reported, timing)
+    if em:
+        line = f"Options before the report: ±{em.pct:.1f}% by the {fmt_day(em.expiry)} expiry ({em.strike:g} straddle {em.straddle:.2f}, saved {fmt_time(em.at, tz)})"
+        if r.reaction_pct is not None:
+            line += f"; the first session moved {r.reaction_pct:+.1f}% vs the pre-report close"
+        print(line + ".")
+        sources.add("dh expected-move snapshot")
+    else:
+        print("Options before the report: no saved snapshot (run `dh expected-move` before a report to record one).")
+
+    for line in _held_lines(app, sym, series.bars[-1].close):
+        print(line)
+    for g in gaps:
+        print(g)
+    print(f"Source: {', '.join(sorted(sources))}.")
+    print(DISCLAIMER)
+    return 0
+
+
 def cmd_watch(app: App, args) -> int:
     now = now_utc()
     status, alerts, gaps, used = [], [], [], set()
@@ -761,6 +924,20 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("quote", help="current price of any ticker, plus your holding if you have one")
     s.add_argument("tickers", nargs="+")
     s.set_defaults(func=cmd_quote)
+
+    s = sub.add_parser("expected-move", help="options-implied move (at-the-money straddle) before an earnings report; saves a snapshot")
+    s.add_argument("ticker")
+    s.add_argument("--after", help="first expiry on or after YYYY-MM-DD (default: the one covering the next earnings report)")
+    s.add_argument("--no-save", action="store_true", help="print only; don't save the snapshot")
+    s.set_defaults(func=cmd_expected_move)
+
+    s = sub.add_parser("reaction", help="how the stock traded around its latest earnings report, vs peers and the index")
+    s.add_argument("ticker")
+    s.add_argument("--reported", help="report date YYYY-MM-DD (default: the latest report)")
+    s.add_argument("--timing", choices=earn.TIMINGS, help="when the report came out, if the source doesn't say")
+    s.add_argument("--peers", help="comma-separated peer tickers, e.g. AMD,AVGO,TSM")
+    s.add_argument("--index", help="index ETF to compare with (default: the configured benchmark)")
+    s.set_defaults(func=cmd_reaction)
 
     s = sub.add_parser("holdings", help="what you hold, priced now, with P&L and distance to stop and T1")
     s.add_argument("--paper", action="store_true", help="show the paper book instead")

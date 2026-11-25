@@ -22,6 +22,7 @@ Then talk to it:
 - "What am I holding?" / `/holdings`
 - "What's AMD at?" / `/quote AMD`
 - "Plan a buy of AVGO on a close above 360" / `/plan AVGO`
+- "How was NVDA's earnings call, and how is the market taking it?" / `/earnings NVDA`
 
 Or use the CLI directly: `uv run dh --help`.
 
@@ -32,7 +33,7 @@ Everything has a built-in default: US markets, USD, SPY as the benchmark, your c
 ```
 .claude-plugin/plugin.json   plugin manifest
 skills/diamond-hands/        main skill: shared rules, dh reference, router
-skills/<sub-skill>/          holdings, level-watch, trade-plan, trade-log, analytics,
+skills/<sub-skill>/          holdings, earnings-recap, level-watch, trade-plan, trade-log, analytics,
                              paper-book, after-close, morning-brief, weekly-review,
                              ticker-deep-dive, news-watch, sentiment, calendar, setup-odds
 commands/                    slash commands
@@ -50,6 +51,7 @@ Plugin commands are namespaced (`/diamond-hands:brief`); the short form works wh
 |---|---|---|
 | `/holdings` | What you hold, priced now, with P&L and distance to stop and T1 | ✅ |
 | `/quote TICKER` | Current price of any ticker, plus your position if you hold it | ✅ |
+| `/earnings TICKER` | Earnings call recap, market reaction vs peers and options, analyst and trader views, with sources | ✅ |
 | `/log-trade bought 10 NVDA @ 160` | Record your own fill or an existing position | ✅ |
 | `/plan TICKER` | Trade plan + risk card | ✅ |
 | `/levels` | Holdings vs stops, targets, buy zones | ✅ |
@@ -72,9 +74,11 @@ All public, no key needed.
 
 | Source | Used for |
 |---|---|
-| Nasdaq | US stocks and ETFs: live quotes, daily bars, pre-market and after-hours, earnings dates |
+| Nasdaq | US stocks and ETFs: live quotes, daily bars, pre-market and after-hours, earnings dates and EPS surprises, option chains |
 | Yahoo Finance | Fallback for all of the above, and the only source for TSX tickers |
 | Bank of Canada Valet | Official USD/CAD rate, only when CAD and USD are mixed |
+
+`/earnings` also reads public web pages (call transcripts, analyst roundups, options briefs) through Claude Code's own web search and fetch, and links every page it used. For scheduled runs, allow `WebSearch` and `WebFetch` in `.claude/settings.local.json`.
 
 Both price APIs are public but unofficial, so either can change or rate-limit without notice. Diamond Hands tries Nasdaq first, then Yahoo; when both fail, the output says `no data from <source>` and skips that check.
 

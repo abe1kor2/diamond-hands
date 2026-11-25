@@ -34,11 +34,14 @@ Run every command from the diamond-hands repo root as `uv run dh <command>`. Rel
 | `dh close-check` | Close-based stops, analytics flags, trailing proposals, price cross-check, paper scorecard |
 | `dh paper buy\|sell\|cancel\|process\|scorecard\|ledger` | Paper book |
 | `dh fx` | Bank of Canada USD/CAD |
+| `dh expected-move TICKER` | Options-implied move before an earnings report; saves a snapshot |
+| `dh reaction TICKER --peers A,B [--index QQQ] [--timing after-close\|before-open]` | Price reaction around the latest earnings report vs peers, the index and the saved implied move |
 
 ## Setup
 None needed. Without a `config.yaml`, `dh` uses built-in defaults: the trading rules in `config.example.yaml`, US markets, USD, SPY as the benchmark, and the computer's time zone. A `config.yaml` at the repo root only overrides those (watchlist, account equity, base currency, thresholds).
 - `state/` is created on first use. `state/holdings.yaml` is generated from the trade log; never edit it, record changes with `dh trade`.
 - Prices come from Nasdaq for US stocks and ETFs, with Yahoo Finance as the fallback (and the only source for TSX tickers). Neither needs a key.
+- `earnings-recap` uses Claude Code's WebSearch and WebFetch tools. Scheduled (`claude -p`) runs need both allowed in settings.
 
 ## Routing
 | The trader asks about… | Use sub-skill |
@@ -46,6 +49,7 @@ None needed. Without a `config.yaml`, `dh` uses built-in defaults: the trading r
 | what they hold, how positions are doing, a ticker's current price | `holdings` |
 | mood, what people are saying, buy the dip vs sell the top | `sentiment` |
 | volume, candles, trend, moving averages, RSI, support/resistance | `analytics` |
+| an earnings report, the call, how the market is taking it | `earnings-recap` |
 | news, filings, CEO changes, lawsuits, analyst moves | `news-watch` |
 | where prices sit vs stops, targets, buy zones | `level-watch` |
 | a new trade idea, a plan, sizing | `trade-plan` |
@@ -74,5 +78,5 @@ Use: "matched your rule," "closed below," "touched," "is X% from," "volume was,"
 Avoid: "you should," "I recommend," "don't buy," "good entry," "looks weak," "bullish setup" (as a call), "guaranteed," "safe."
 
 ## Build status
-**Built:** holdings, trade-log, trade-plan, level-watch, analytics, paper-book, after-close (except the calendar heads-up).
-**Not built yet:** news-watch, sentiment and market mood, calendar beyond earnings-inside-hold, setup-odds. When a request needs one of these, say "<sub-skill>: not built yet" and carry on with the rest. Don't fill in with web searches or estimates.
+**Built:** holdings, earnings-recap, trade-log, trade-plan, level-watch, analytics, paper-book, after-close (except the calendar heads-up).
+**Not built yet:** news-watch, sentiment and market mood, calendar beyond earnings-inside-hold, setup-odds. When a request needs one of these, say "<sub-skill>: not built yet" and carry on with the rest. Don't fill in with web searches or estimates. (`earnings-recap` is the one sub-skill that reads the web, by design, under its own reading rules.)

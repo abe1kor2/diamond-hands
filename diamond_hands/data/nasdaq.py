@@ -6,6 +6,9 @@ Endpoints used:
   quote/<SYM>/chart             1-minute prices for the latest session, 4:00 AM to 8:00 PM ET
   quote/<SYM>/extended-trading  pre-market / after-hours last trade and volume
   analyst/<SYM>/earnings-date   next announced earnings date
+  company/<SYM>/earnings-surprise  last four reports: date, EPS, consensus, surprise
+  calendar/earnings?date=D      each company reporting that day, with before-open / after-close timing
+  quote/<SYM>/option-chain      near-the-money option bids, asks and last trades by expiry
 The API is public but unofficial; every failure surfaces as DataError.
 """
 
@@ -13,6 +16,7 @@ from __future__ import annotations
 
 import re
 import time as time_mod
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from urllib.parse import quote as urlquote
 from zoneinfo import ZoneInfo
@@ -226,23 +230,53 @@ def fetch_intraday(symbol: str) -> Series:
     return Series(s, SOURCE + " 1-minute prices", now_utc(), "USD", TZ_NAME, bars, {}, pts[-1][0])
 
 
-def extended_hours(symbol: str) -> str:
-    """Pre-market and after-hours last trade and volume, as the source reports them."""
+@dataclass(frozen=True)
+class ExtSession:
+    """One pre-market or after-hours session as Nasdaq reports it."""
+
+    label: str  # "pre-market" or "after-hours"
+    day: date | None  # session date, from "Data last updated <date>"
+    last: float | None
+    high: float | None
+    low: float | None
+    volume: float | None
+    raw: dict
+    updated: str  # e.g. "Nov 18, 2026 08:00 PM ET"
+
+    def text(self) -> str:
+        r = self.raw
+        line = f"{self.label} last {r.get('consolidated')}, volume {r.get('volume')}, high {r.get('highPrice')}, low {r.get('lowPrice')}"
+        return line + (f" ({self.updated})" if self.updated else "")
+
+
+def parse_ext_session(label: str, data: dict) -> ExtSession | None:
+    rows = ((data.get("infoTable") or {}).get("rows")) or []
+    if not rows or not rows[0].get("consolidated"):
+        return None
+    r = rows[0]
+    updated = next((u for u in data.get("lastUpdateInfo") or [] if u.startswith("Data last updated")), "")
+    updated = updated.removeprefix("Data last updated ").rstrip(".")
+    m = _DATE.search(updated)
+    day = datetime.strptime(m.group(0), "%b %d, %Y").date() if m else None
+    return ExtSession(label, day, num(r.get("consolidated")), num(r.get("highPrice")), num(r.get("lowPrice")), num(r.get("volume")), r, updated)
+
+
+def extended_sessions(symbol: str) -> list[ExtSession]:
+    """The latest pre-market and after-hours sessions. Each stays up until the same session starts again."""
     s = symbol.upper()
     _, ac = info(s)
     out = []
     for market, label in (("pre", "pre-market"), ("post", "after-hours")):
         payload = _json(f"quote/{urlquote(s)}/extended-trading", {"assetclass": ac, "markettype": market}, s)
-        data = payload.get("data") or {}
-        rows = ((data.get("infoTable") or {}).get("rows")) or []
-        if not rows or not rows[0].get("consolidated"):
-            continue
-        r = rows[0]
-        line = f"{label} last {r.get('consolidated')}, volume {r.get('volume')}, high {r.get('highPrice')}, low {r.get('lowPrice')}"
-        updated = [u for u in data.get("lastUpdateInfo") or [] if u.startswith("Data last updated")]
-        if updated:
-            line += f" ({updated[0].removeprefix('Data last updated ').rstrip('.')})"
-        out.append(line)
+        sess = parse_ext_session(label, payload.get("data") or {})
+        if sess:
+            out.append(sess)
+    return out
+
+
+def extended_hours(symbol: str) -> str:
+    """Pre-market and after-hours last trade and volume, as the source reports them."""
+    out = [x.text() for x in extended_sessions(symbol)]
     return "; ".join(out) if out else "no extended-hours trading reported"
 
 
@@ -261,3 +295,100 @@ def fetch_earnings(symbol: str) -> tuple[list[date] | None, str]:
     text = data.get("reportText") or ""
     timing = "before market open" if "before market open" in text else "after market close" if "after market close" in text else "time not given"
     return [day], f"{SOURCE}: {day.strftime('%b %-d')} {timing}"
+
+
+@dataclass(frozen=True)
+class Report:
+    fiscal_quarter: str
+    reported: date
+    eps: float | None
+    consensus: float | None
+    surprise_pct: float | None
+
+
+def parse_reports(payload: dict) -> list[Report]:
+    """Earnings-surprise rows, newest first."""
+    rows = ((((payload.get("data") or {}).get("earningsSurpriseTable")) or {}).get("rows")) or []
+    out = []
+    for r in rows:
+        try:
+            day = datetime.strptime(str(r.get("dateReported")), "%m/%d/%Y").date()
+        except ValueError:
+            continue
+        out.append(Report(str(r.get("fiscalQtrEnd") or ""), day, num(r.get("eps")), num(r.get("consensusForecast")), num(r.get("percentageSurprise"))))
+    return sorted(out, key=lambda x: x.reported, reverse=True)
+
+
+def fetch_reports(symbol: str) -> list[Report]:
+    """The last four earnings reports (date reported, EPS, consensus EPS, % surprise)."""
+    s = symbol.upper()
+    reports = parse_reports(_json(f"company/{urlquote(s)}/earnings-surprise", None, s))
+    if not reports:
+        raise DataError(SOURCE, f"{s}: no past earnings reports")
+    return reports
+
+
+TIMING = {"time-pre-market": "before-open", "time-after-hours": "after-close"}
+
+
+def report_timing(symbol: str, day: date) -> str | None:
+    """'before-open', 'after-close', or None when the earnings calendar doesn't say."""
+    payload = _json("calendar/earnings", {"date": day.isoformat()}, f"earnings calendar {day}")
+    for r in ((payload.get("data") or {}).get("rows")) or []:
+        if str(r.get("symbol") or "").upper() == symbol.upper():
+            return TIMING.get(r.get("time"))
+    return None
+
+
+@dataclass(frozen=True)
+class OptionRow:
+    expiry: date
+    strike: float
+    call_bid: float | None
+    call_ask: float | None
+    call_last: float | None
+    put_bid: float | None
+    put_ask: float | None
+    put_last: float | None
+
+
+def parse_chain(payload: dict) -> list[OptionRow]:
+    """Option-chain table: group rows carry the full expiry date, data rows the prices."""
+    rows = ((((payload.get("data") or {}).get("table")) or {}).get("rows")) or []
+    out, expiry = [], None
+    for r in rows:
+        if r.get("expirygroup"):
+            try:
+                expiry = datetime.strptime(r["expirygroup"], "%B %d, %Y").date()
+            except ValueError:
+                expiry = None
+            continue
+        strike = num(r.get("strike"))
+        if expiry is None or strike is None:
+            continue
+        out.append(
+            OptionRow(
+                expiry, strike,
+                num(r.get("c_Bid")), num(r.get("c_Ask")), num(r.get("c_Last")),
+                num(r.get("p_Bid")), num(r.get("p_Ask")), num(r.get("p_Last")),
+            )
+        )
+    return out
+
+
+def fetch_chain(symbol: str, start: date, days: int = 21) -> list[OptionRow]:
+    """Near-the-money calls and puts expiring from `start` through `start + days`."""
+    s = symbol.upper()
+    _, ac = info(s)
+    params = {
+        "assetclass": ac,
+        "limit": 200,
+        "fromdate": start.isoformat(),
+        "todate": (start + timedelta(days=days)).isoformat(),
+        "money": "at",
+        "type": "all",
+    }
+    rows = parse_chain(_json(f"quote/{urlquote(s)}/option-chain", params, f"{s} options"))
+    if not rows:
+        raise DataError(SOURCE, f"{s}: no options expiring {start} to {start + timedelta(days=days)}")
+    return rows
