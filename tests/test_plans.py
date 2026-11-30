@@ -20,6 +20,7 @@ def example_plan(**kw):
         shares=97,
         entry_date=date(2026, 11, 2),
         currency="CAD",
+        ack_earnings=True,  # the documented example holds through its Nov 17 report knowingly
     )
     base.update(kw)
     return Plan(**base)

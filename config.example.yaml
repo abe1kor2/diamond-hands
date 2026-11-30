@@ -20,6 +20,13 @@ base_currency: USD                  # USD or CAD (CAD converts at the Bank of Ca
 # "% of equity", size check and risk check; without it those checks show "?".
 # account_equity: 50000             # example
 
+# Optional, per account (in base_currency). When a plan's --account names one, its
+# equity and cash size that trade; total open risk uses the sum of these equities.
+accounts: {}
+# accounts:                         # example
+#   TFSA: {equity: 40000, cash: 6000, cash_buffer_pct: 5}   # keep 5% of equity in cash
+#   FHSA: {equity: 12000, cash: 1500}
+
 # CDRs and other second listings: earnings, dividends, news and filings come from the
 # underlying (labelled "via NVDA"); prices stay the listing's own.
 aliases: {}
@@ -58,7 +65,10 @@ rules:
   swing_lookback: 2                 # bars on each side that define a swing high/low
   risk_per_trade_pct: 1
   max_position_pct: 10
-  max_open_ideas: 8
+  max_open_ideas: 8                 # paper buys are refused past this
+  min_reward_risk: 1.0              # reward:risk to T1 on the risk card
+  max_total_open_risk_pct: 6        # risk-to-stop across open real positions, % of equity
+  min_order: 0                      # smallest position worth sizing, in base_currency
 
 paper_book:
   enabled: true

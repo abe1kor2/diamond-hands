@@ -11,7 +11,7 @@ description: Record a buy or sell the trader reports, or a position they already
    - Buy or existing position: `uv run dh trade buy TICKER --shares N --price P [--stop S --t1 T --out-by YYYY-MM-DD] [--account TFSA] [--time "2026-11-14 10:32"]`
    - Sell: `uv run dh trade sell TICKER --shares N --price P [--account TFSA] [--time "..."]`
    `dh` appends the trade and a new plan entry to `state/plans.jsonl`, regenerates `state/holdings.yaml` (new average cost, remaining shares), and keeps separate accounts separate.
-4. For sells: realized P&L in native and base currency at the official FX rate (not built yet; say so).
+4. For sells, `dh` prints the realized P&L for that sale against the average cost, in the trade's currency and, for USD trades in a CAD book, in CAD at the Bank of Canada rate for the trade date. Relay it as printed.
 5. Confirm back in one short message with the risk card `dh` printed.
 
 If a sell happened at or above T1, `dh` prints the breakeven-stop proposal from the after-T1 rule. Pass it on; record it only if the trader confirms.

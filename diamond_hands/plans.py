@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from datetime import date
 
 import yaml
 
 from .config import Config, Rules, infer_currency
-from .indicators import pct, swing_points
+from .indicators import pct, sma, swing_points, weekly, wilder_atr
 from .models import Bar
 from .store import Store, new_id
 from .timeutil import fmt_day, iso, now_utc, parse_date
@@ -60,6 +60,7 @@ class Plan:
     t1_hit: bool = False
     effective_at: str | None = None  # stop/T1 apply to prices after this moment
     reason: str = ""
+    ack_earnings: bool = False  # the trader saved this plan knowing earnings fall inside the hold
     supersedes: str | None = None  # id of the log entry this one replaces
     entry_id: str | None = None  # id of this log entry (not stored in the record)
 
@@ -87,6 +88,13 @@ class Plan:
     def active(self) -> bool:
         return self.status in ("pending", "open")
 
+    def risk_native(self) -> float | None:
+        """Risk to the stop in the plan's own currency (0 once the stop is at or above the entry)."""
+        entry = self.planned_entry()
+        if entry is None or self.stop is None or not self.shares:
+            return None
+        return max(entry - self.stop, 0.0) * self.shares
+
     def planned_entry(self) -> float | None:
         if self.entry is not None:
             return self.entry
@@ -106,15 +114,32 @@ class CardContext:
     earnings: list[date] | None  # None means no data
     earnings_note: str | None
     today: date
+    cash_base: float | None = None  # cash in the account, when known
+    cash_buffer_pct: float = 0.0  # share of equity always kept in cash
+    duplicates: list[str] = field(default_factory=list)  # other active plans in the same company
+    others_risk_base: float | None = 0.0  # risk-to-stop of the other open positions; None when it can't be converted
+    total_equity_base: float | None = None  # equity the total-risk check measures against (default: equity_base)
+    others_risk_note: str | None = None
 
 
-def sized_shares(entry: float | None, stop: float | None, rules: Rules, equity: float | None, fx: float | None) -> int | None:
-    """Shares that keep risk-to-stop within risk_per_trade_pct and size within max_position_pct."""
+def sized_shares(
+    entry: float | None, stop: float | None, rules: Rules, equity: float | None, fx: float | None, cash: float | None = None, cash_buffer_pct: float = 0.0
+) -> tuple[int | None, str | None]:
+    """(whole shares, the limit that decided it): the smallest of risk %, position cap and cash available.
+    Returns (0, 'min order') when that size is under rules.min_order. Sizing never places anything."""
     if entry is None or stop is None or not equity or fx is None or entry <= stop:
-        return None
-    by_risk = equity * rules.risk_per_trade_pct / 100 / ((entry - stop) * fx)
-    by_size = equity * rules.max_position_pct / 100 / (entry * fx)
-    return max(0, math.floor(min(by_risk, by_size)))
+        return None, None
+    limits = {
+        "risk %": equity * rules.risk_per_trade_pct / 100 / ((entry - stop) * fx),
+        "position cap": equity * rules.max_position_pct / 100 / (entry * fx),
+    }
+    if cash is not None:
+        limits["cash available"] = max(cash - equity * cash_buffer_pct / 100, 0.0) / (entry * fx)
+    name = min(limits, key=lambda k: limits[k])
+    shares = max(0, math.floor(limits[name]))
+    if rules.min_order and shares * entry * fx < rules.min_order:
+        return 0, "min order"
+    return shares, name
 
 
 def risk_card(plan: Plan, rules: Rules, ctx: CardContext) -> tuple[str, str]:
@@ -146,9 +171,9 @@ def risk_card(plan: Plan, rules: Rules, ctx: CardContext) -> tuple[str, str]:
         if conv is not None and eq:
             s += f" ({conv / eq * 100:.1f}% of equity)"
         l2.append(s)
-    sized = sized_shares(entry, stop, rules, eq, fx)
+    sized, limit = sized_shares(entry, stop, rules, eq, fx, ctx.cash_base, ctx.cash_buffer_pct)
     if sized is not None:
-        l2.append(f"size to your rules: {sized} sh")
+        l2.append(f"size to your rules: {sized} sh (limited by: {limit})")
     lines.append("  |  ".join(l2))
 
     l3 = []
@@ -165,13 +190,17 @@ def risk_card(plan: Plan, rules: Rules, ctx: CardContext) -> tuple[str, str]:
     lines.append("  |  ".join(l3))
 
     hold_start = plan.entry_date or ctx.today
+    inside: list[date] | None = None
     if plan.out_by is None:
         lines.append("Earnings inside hold: unknown (no out-by date)")
     elif ctx.earnings is None:
         lines.append(f"Earnings inside hold: unknown ({ctx.earnings_note})")
     else:
         inside = [d for d in ctx.earnings if hold_start <= d <= plan.out_by]
-        lines.append("Earnings inside hold: " + (f"YES ({', '.join(fmt_day(d) for d in inside)})" if inside else "NO"))
+        lines.append(
+            "Earnings inside hold: "
+            + (f"YES ({', '.join(fmt_day(d) for d in inside)})" + (", acknowledged" if plan.ack_earnings else "") if inside else "NO")
+        )
 
     checks: list[tuple[str, bool | None]] = []
     if shares and entry and eq and fx is not None:
@@ -185,6 +214,31 @@ def risk_card(plan: Plan, rules: Rules, ctx: CardContext) -> tuple[str, str]:
     else:
         checks.append(("risk", None))
     checks.append((f"idea count {ctx.open_ideas}/{rules.max_open_ideas}", ctx.open_ideas <= rules.max_open_ideas))
+    if rps is None:
+        checks.append(("stop below entry", None))
+    else:
+        checks.append(("stop below entry" if rps > 0 else "stop at/above entry", rps > 0))
+    if rps is not None and rps > 0 and plan.t1 is not None and entry:
+        rr = (plan.t1 - entry) / rps
+        checks.append((f"R:R {rr:.2f}/{rules.min_reward_risk:g}", rr >= rules.min_reward_risk - 1e-9))
+    else:
+        checks.append(("R:R", None))
+    if inside is None:
+        checks.append(("earnings in hold", None))
+    elif not inside:
+        checks.append(("earnings in hold: none", True))
+    elif plan.ack_earnings:
+        checks.append(("earnings in hold: acknowledged", True))
+    else:
+        checks.append(("earnings in hold (save with --ack-earnings to accept)", False))
+    checks.append(("duplicate: " + ", ".join(ctx.duplicates) if ctx.duplicates else "duplicate: none", not ctx.duplicates))
+    own = plan.risk_native()
+    total_eq = ctx.total_equity_base if ctx.total_equity_base is not None else eq
+    if own is not None and fx is not None and ctx.others_risk_base is not None and total_eq:
+        tr = (ctx.others_risk_base + own * fx) / total_eq * 100
+        checks.append((f"total open risk {tr:.2f}%/{rules.max_total_open_risk_pct:g}%", tr <= rules.max_total_open_risk_pct + 1e-9))
+    else:
+        checks.append(("total open risk", None))
     verdict = "BLOCK" if any(ok is False for _, ok in checks) else "PASS"
     lines.append("Rule check: " + "  ".join(f"{label} {MARK[ok]}" for label, ok in checks) + f"  → {verdict}")
 
@@ -211,6 +265,8 @@ def risk_card(plan: Plan, rules: Rules, ctx: CardContext) -> tuple[str, str]:
         notes.append(f"FX: {ctx.fx_note}")
     if ctx.earnings is not None and ctx.earnings_note:
         notes.append(f"Earnings dates: {ctx.earnings_note}")
+    if ctx.others_risk_note:
+        notes.append(f"Total open risk: {ctx.others_risk_note}")
     lines += notes
     return "\n".join(lines), verdict
 
@@ -238,6 +294,79 @@ def propose_trail(plan: Plan, bars: Sequence[Bar], rules: Rules) -> tuple[float,
     if level <= plan.stop + 1e-9 or level >= last:
         return None
     return level, why, origin, gain
+
+
+# ---- stop and T1 candidates ------------------------------------------------
+
+T1_RS = (1.0, 1.5, 2.0)
+
+
+def level_candidates(entry: float, bars: Sequence[Bar], rules: Rules, atr_mult: float = 2.0, t1_r: float = 1.5) -> tuple[list[dict], float | None]:
+    """Candidate close-based stops under `entry` from final daily bars, each measured against the trader's rules.
+
+    Returns (candidates, ATR(14)). A candidate is refused (with the reason) when it sits at or above the entry,
+    less than one day's ATR below it, or outside rules.stop_distance_pct. Nothing here picks one."""
+    atr = wilder_atr(bars, 14)
+    lo, hi = rules.stop_distance_pct
+    raw: list[tuple[str, float | None, str | None]] = []
+    raw.append((f"{atr_mult:g}x ATR(14)", entry - atr_mult * atr if atr else None, None if atr else "ATR(14) needs 15 daily bars"))
+    _, lows = swing_points(bars, rules.swing_lookback)
+    if len(lows) >= 2 and lows[-1][1] > lows[-2][1]:
+        i, p = lows[-1]
+        raw.append((f"higher swing low {fmt_day(bars[i].day)}", p, None))
+    else:
+        raw.append(("higher swing low", None, "the latest swing low isn't higher than the one before it"))
+    wk = weekly(bars)
+    ma10 = sma([w.close for w in wk], 10)
+    raw.append(("10-week MA", ma10, None if ma10 else "needs 10 weeks of bars"))
+    raw.append((f"{lo:g}% rule", entry * (1 - lo / 100), None))
+    raw.append((f"{hi:g}% rule", entry * (1 - hi / 100), None))
+
+    rs = sorted({*T1_RS, t1_r})
+    out = []
+    for name, stop, missing in raw:
+        c: dict = {"name": name, "stop": stop, "refused": missing}
+        if stop is None:
+            out.append(c)
+            continue
+        dist = (entry - stop) / entry * 100
+        c["distance_pct"] = dist
+        c["in_rule"] = lo - 1e-9 <= dist <= hi + 1e-9
+        if stop >= entry:
+            c["refused"] = "at or above the entry"
+        elif atr and entry - stop < atr:
+            c["refused"] = f"less than one day's ATR ({atr:.2f}) below the entry"
+        elif not c["in_rule"]:
+            c["refused"] = f"outside your {lo:g}–{hi:g}% stop rule"
+        if not c["refused"]:
+            risk = entry - stop
+            c["t1"] = [
+                {"r": r, "price": entry + r * risk, "pct": r * risk / entry * 100,
+                 "in_rule": rules.target_1_pct[0] - 1e-9 <= r * risk / entry * 100 <= rules.target_1_pct[1] + 1e-9}
+                for r in rs
+            ]
+        out.append(c)
+    return out, atr
+
+
+def level_lines(ticker: str, entry: float, cands: list[dict], atr: float | None, rules: Rules) -> list[str]:
+    lo, hi = rules.stop_distance_pct
+    t_lo, t_hi = rules.target_1_pct
+    out = [f"{ticker} candidates vs your rules, entry {entry:.2f} (stop rule {lo:g}–{hi:g}% under entry, close-based; T1 rule +{t_lo:g}–{t_hi:g}%)"]
+    for c in cands:
+        if c["stop"] is None:
+            out.append(f"  {c['name']}: none ({c['refused']})")
+            continue
+        head = f"  {c['name']}: stop {c['stop']:.2f} ({-c['distance_pct']:+.1f}% vs entry) stop rule {MARK[c['in_rule']]}"
+        if c["refused"]:
+            out.append(f"{head} | refused: {c['refused']}")
+            continue
+        t1 = " · ".join(f"{t['r']:g}R {t['price']:.2f} (+{t['pct']:.1f}%) {MARK[t['in_rule']]}" for t in c["t1"])
+        out.append(f"{head} | T1 {t1}")
+    if atr:
+        out.append(f"ATR(14) {atr:.2f}.")
+    out.append("Candidates only: the trader sets the stop and T1 (dh plan new / dh plan update).")
+    return out
 
 
 def plan_line(p: Plan) -> str:

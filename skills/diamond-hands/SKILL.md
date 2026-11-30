@@ -27,9 +27,10 @@ To look at a past day exactly as it was, put `--now 2026-11-27T16:05-05:00` (and
 |---|---|
 | `dh quote TICKER [TICKER ...]` | Current price of any ticker, plus the trader's position if they hold it |
 | `dh holdings [--paper]` | Every holding priced now: value, P&L, distance to stop and T1 |
-| `dh trade buy\|sell TICKER --shares N --price P [--stop S --t1 T --out-by YYYY-MM-DD] [--account A] [--time "..."]` | Records a reported fill, updates the plan, prints the risk card |
-| `dh plan new TICKER --limit X \| --close-above X \| --zone LO HI --stop S --t1 T --out-by D` | Pending idea plus risk card |
-| `dh plan update TICKER [--stop S] [--t1 T] [--out-by D] --reason "..."` | New plan entry; lowering a stop needs `--override` |
+| `dh trade buy\|sell TICKER --shares N --price P [--stop S --t1 T --out-by YYYY-MM-DD] [--account TFSA] [--time "..."] [--ack-earnings]` | Records a reported fill, updates the plan, prints the risk card (sells: realized P&L) |
+| `dh plan new TICKER --limit X \| --close-above X \| --zone LO HI --stop S --t1 T --out-by D [--ack-earnings]` | Pending idea plus risk card |
+| `dh plan update TICKER [--stop S] [--t1 T] [--out-by D] [--ack-earnings] --reason "..."` | New plan entry; lowering a stop needs `--override` |
+| `dh plan levels TICKER --entry X [--atr-mult 2] [--t1-r 1.5]` | Candidate stops and T1s measured against the trader's rules; picks none |
 | `dh plan drop TICKER --reason "..."` · `dh plan show [TICKER] [--history]` · `dh risk-card TICKER` | Plan management |
 | `dh watch [--quiet]` | Price vs stop/T1/trigger, fire-once alerts, paper fills |
 | `dh analytics [TICKER ...]` | Volume, candles, trend, levels, ATR, RSI, relative strength |
@@ -56,7 +57,7 @@ None needed. Without a `config.yaml`, `dh` uses built-in defaults: the trading r
 | an earnings report, the call, how the market is taking it | `earnings-recap` |
 | news, filings, CEO changes, lawsuits, analyst moves | `news-watch` |
 | where prices sit vs stops, targets, buy zones | `level-watch` |
-| a new trade idea, a plan, sizing | `trade-plan` |
+| a new trade idea, a plan, sizing, where a stop could go | `trade-plan` |
 | "I bought / I sold …" | `trade-log` |
 | how a setup has worked before, odds | `setup-odds` |
 | earnings dates, Fed/BoC, CPI, holidays, what's coming up, is the market open | `calendar` |

@@ -22,7 +22,7 @@ from .data.http import DataError
 from .indicators import pct
 from .models import Quote, Series, is_final
 from .paper import PaperBook
-from .plans import PAPER, CardContext, Plan, PlanBook, plan_line, risk_card, sized_shares, trigger_label
+from .plans import PAPER, CardContext, Plan, PlanBook, level_candidates, level_lines, plan_line, risk_card, sized_shares, trigger_label
 from .store import ReadOnlyError, Store, new_id, read_only, set_read_only
 from .timeutil import fmt_day, fmt_time, local, now_utc, parse_date, parse_dt, parse_now, pin_now, pinned
 from .watch import check_plan
@@ -123,32 +123,63 @@ def fail(msg: str) -> int:
 def card_context(app: App, plan: Plan, offline: bool) -> CardContext:
     cfg = app.cfg
     group = PAPER if plan.is_paper else "real"
-    others = [p for p in app.plans.active(group) if p.plan_id != plan.plan_id]
+    actives = app.plans.active(group)
+    others = [p for p in actives if p.plan_id != plan.plan_id]
     ideas = len(others) + (1 if plan.active else 0)
-    equity = app.paper.equity_at_cost() if plan.is_paper else cfg.account_equity
+    acct = None if plan.is_paper else cfg.account(plan.account)
+    if plan.is_paper:
+        equity, cash, buffer = app.paper.equity_at_cost(), app.paper.state().cash, 0.0
+    elif acct is not None and acct.equity is not None:
+        equity, cash, buffer = acct.equity, acct.cash, acct.cash_buffer_pct
+    else:
+        equity, cash, buffer = cfg.account_equity, None, 0.0
     cur = (plan.currency or infer_currency(plan.ticker)).upper()
 
-    fx: float | None = 1.0
-    fx_note = None
-    if cur != cfg.base_currency:
+    def rate(currency: str) -> tuple[float | None, str | None]:
+        if currency.upper() == cfg.base_currency:
+            return 1.0, None
         if offline:
-            fx, fx_note = None, "not fetched (offline)"
-        else:
-            try:
-                fx, info = app.fx.rate(cur)
-                if info:
-                    fx_note = f"{info.source} USD/CAD {info.rate:.4f} ({fmt_day(info.day)})"
-            except DataError as e:
-                fx, fx_note = None, str(e)
+            return None, "not fetched (offline)"
+        try:
+            r, info = app.fx.rate(currency)
+            return r, f"{info.source} USD/CAD {info.rate:.4f} ({fmt_day(info.day)})" if info else None
+        except DataError as e:
+            return None, str(e)
+
+    fx, fx_note = rate(cur)
+
+    # duplicates: another active plan on the same company (ticker, alias or underlying) in the same group
+    company = cfg.same_company(plan.ticker)
+    dupes = [f"{p.ticker} ({p.account}, {p.status})" for p in others if p.ticker in company]
+
+    # total open risk: risk-to-stop across the group's other open positions, in base currency
+    others_risk, risk_note = 0.0, None
+    for p in others:
+        if p.status != "open":
+            continue
+        r_native = p.risk_native()
+        if not r_native:
+            continue
+        r, note = rate(p.currency or infer_currency(p.ticker))
+        if r is None:
+            others_risk, risk_note = None, f"{p.ticker} risk not converted ({note})"
+            break
+        others_risk += r_native * r
+    total_eq = equity if plan.is_paper else cfg.total_equity()
 
     earnings, e_note = None, "not checked (offline)"
     if not offline:
+        sym = cfg.underlying(plan.ticker)
         try:
-            earnings, e_note = app.earnings(plan.ticker)
-            e_note += f", fetched {fmt_time(now_utc(), cfg.timezone)}"
+            earnings, e_note = app.earnings(sym)
+            e_note += f", fetched {fmt_time(now_utc(), cfg.timezone)}" + (f" (via {sym})" if sym != plan.ticker else "")
         except DataError as e:
             e_note = str(e)
-    return CardContext(equity, cfg.base_currency, fx, fx_note, ideas, earnings, e_note, app.today())
+    return CardContext(
+        equity, cfg.base_currency, fx, fx_note, ideas, earnings, e_note, app.today(),
+        cash_base=cash, cash_buffer_pct=buffer, duplicates=dupes, others_risk_base=others_risk,
+        total_equity_base=total_eq, others_risk_note=risk_note,
+    )
 
 
 def print_card(app: App, plan: Plan, offline: bool = False) -> None:
@@ -170,6 +201,8 @@ def _apply_plan_args(plan: Plan, args) -> str | None:
         plan.t1 = args.t1
     if getattr(args, "out_by", None) is not None:
         plan.out_by = args.out_by
+    if getattr(args, "ack_earnings", False):
+        plan.ack_earnings = True
     return None
 
 
@@ -239,9 +272,25 @@ def cmd_trade(app: App, args) -> int:
         print_card(app, plan, args.offline)
         return 0
 
+    before = app.plans.positions("real").get((acct, t))
     rec = app.plans.record_trade(account=acct, ticker=t, side="sell", shares=args.shares, price=args.price, currency=cur, reported_time=args.time, note=args.note or "")
     pos = app.plans.positions("real")[(acct, t)]
     notes = []
+    if before and before["shares"] > 0:
+        sold = min(args.shares, before["shares"])
+        realized = (args.price - before["avg_cost"]) * sold
+        line = f"Realized P&L on this sale: {realized:+,.2f} {cur} ({sold:g} sh, {args.price:.2f} vs your average cost {before['avg_cost']:.2f})"
+        if cur != app.cfg.base_currency:
+            if args.offline:
+                line += f"; {app.cfg.base_currency} value not fetched (offline)"
+            else:
+                try:
+                    on = _reported_date(args.time) or app.today()
+                    r, info = app.fx.rate(cur, on=on)
+                    line += f" = {realized * r:+,.2f} {app.cfg.base_currency} ({info.source} USD/CAD {info.rate:.4f}, {fmt_day(info.day)})"
+                except DataError as e:
+                    line += f"; {app.cfg.base_currency} value not shown: {e}"
+        notes.append(line + ".")
     if plan is None:
         notes.append(f"No active plan for {t} in account {acct}; the sale is recorded without one.")
     else:
@@ -286,6 +335,7 @@ def cmd_plan_new(app: App, args) -> int:
         shares=args.shares,
         trigger=_trigger(args),
         currency=infer_currency(t),
+        ack_earnings=bool(args.ack_earnings),
     )
     app.plans.save(plan, args.reason or "new idea")
     print(f"Plan written for {t} ({acct}), pending until you report a buy.")
@@ -298,7 +348,7 @@ def cmd_plan_update(app: App, args) -> int:
     plan = app.plans.find(t, args.account)
     if plan is None:
         return fail(f"No active plan for {t} in account {args.account}.")
-    before = (plan.stop, plan.t1, plan.out_by, plan.shares, plan.trigger)
+    before = (plan.stop, plan.t1, plan.out_by, plan.shares, plan.trigger, plan.ack_earnings)
     err = _apply_plan_args(plan, args)
     if err:
         return fail(err)
@@ -307,8 +357,8 @@ def cmd_plan_update(app: App, args) -> int:
     trig = _trigger(args)
     if trig and plan.status == "pending":
         plan.trigger = trig
-    after = (plan.stop, plan.t1, plan.out_by, plan.shares, plan.trigger)
-    labels = ("stop", "T1", "out-by", "shares", "trigger")
+    after = (plan.stop, plan.t1, plan.out_by, plan.shares, plan.trigger, plan.ack_earnings)
+    labels = ("stop", "T1", "out-by", "shares", "trigger", "earnings acknowledged")
     changes = [f"{lbl} {b} → {a}" for lbl, b, a in zip(labels, before, after) if b != a]
     if not changes:
         return fail("Nothing to change.")
@@ -317,6 +367,29 @@ def cmd_plan_update(app: App, args) -> int:
         app.plans.write_holdings()
     print(f"{t} plan updated: {'; '.join(changes)}. Logged as a new entry; the previous one is kept.")
     print_card(app, plan, args.offline)
+    return 0
+
+
+def cmd_plan_levels(app: App, args) -> int:
+    t = args.ticker.upper()
+    if args.entry <= 0:
+        return fail("--entry must be a positive price")
+    try:
+        series = app.daily(t)
+    except DataError as e:
+        return fail(f"[{t}] {e}")
+    now = now_utc()
+    bars = [b for b in series.bars if is_final(series, b, now)]
+    if len(bars) < 20:
+        return fail(f"[{t}] only {len(bars)} final daily bars; candidates need at least 20.")
+    cands, atr = level_candidates(args.entry, bars, app.cfg.rules, args.atr_mult, args.t1_r)
+    if args.json:
+        print(json.dumps({"ticker": t, "entry": args.entry, "atr14": atr, "bars_through": bars[-1].day.isoformat(), "source": series.source, "candidates": cands}, indent=2, default=str))
+        return 0
+    for line in level_lines(t, args.entry, cands, atr, app.cfg.rules):
+        print(line)
+    print(f"Source: {series.source} daily bars through the {fmt_day(bars[-1].day)} close, fetched {fmt_time(series.fetched_at, app.cfg.timezone)}.")
+    print(DISCLAIMER)
     return 0
 
 
@@ -1028,6 +1101,14 @@ def cmd_paper(app: App, args) -> int:
     if cmd == "buy":
         t = args.ticker.upper()
         kind, price = ("limit", args.limit) if args.limit is not None else ("close_above", args.close_above) if args.close_above is not None else ("moc", None)
+        existing = app.plans.find(t, PAPER)
+        ideas = len(app.plans.active(PAPER)) + (0 if existing else 1)
+        if ideas > app.cfg.rules.max_open_ideas:
+            trig = {"type": kind, "price": price} if kind != "moc" else {"type": "moc"}
+            preview = Plan(plan_id="preview", account=PAPER, ticker=t, status="pending", stop=args.stop, t1=args.t1, out_by=args.out_by,
+                           shares=args.shares, trigger=trig, currency=infer_currency(t), ack_earnings=bool(args.ack_earnings))
+            print_card(app, preview, args.offline)
+            return fail(f"Paper order not placed: idea count {ideas}/{app.cfg.rules.max_open_ideas} is over rules.max_open_ideas.")
         shares = args.shares
         if shares is None:
             entry = price
@@ -1040,10 +1121,14 @@ def cmd_paper(app: App, args) -> int:
                 fx, _ = app.fx.rate(infer_currency(t))
             except DataError as e:
                 return fail(f"{e}. Pass --shares.")
-            shares = sized_shares(entry, args.stop, app.cfg.rules, pb.equity_at_cost(), fx)
+            shares, limit = sized_shares(entry, args.stop, app.cfg.rules, pb.equity_at_cost(), fx, pb.state().cash)
             if not shares:
-                return fail("Could not size from your rules (the stop must be below entry). Pass --shares.")
+                why = f" (limited by: {limit})" if limit else " (the stop must be below entry)"
+                return fail(f"Could not size from your rules{why}. Pass --shares.")
         order, plan = pb.place_buy(t, kind, price, shares, args.stop, args.t1, args.out_by)
+        if args.ack_earnings and not plan.ack_earnings:
+            plan.ack_earnings = True
+            app.plans.save(plan, "earnings inside the hold acknowledged")
         print(f"Paper order {order['order_id']}: BUY {shares:g} {t}, {trigger_label(plan.trigger)}. Fills only on real prices.")
         print_card(app, plan, args.offline)
         return 0
@@ -1159,6 +1244,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--currency", help="override the currency inferred from the ticker")
     s.add_argument("--note")
     _plan_args(s)
+    s.add_argument("--ack-earnings", action="store_true", help="record that you know earnings fall inside the hold")
     s.add_argument("--override", action="store_true", help="allow lowering an existing stop")
     s.add_argument("--offline", action="store_true", help="skip FX and earnings lookups on the risk card")
     s.set_defaults(func=cmd_trade)
@@ -1170,6 +1256,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("ticker")
     _trigger_args(s, required=True)
     _plan_args(s)
+    s.add_argument("--ack-earnings", action="store_true", help="record that you know earnings fall inside the hold")
     s.add_argument("--shares", type=float)
     s.add_argument("--account", default="real")
     s.add_argument("--reason")
@@ -1181,11 +1268,20 @@ def build_parser() -> argparse.ArgumentParser:
     _plan_args(s)
     _trigger_args(s, required=False)
     s.add_argument("--shares", type=float, help="planned shares (pending ideas only)")
+    s.add_argument("--ack-earnings", action="store_true", help="record that you know earnings fall inside the hold")
     s.add_argument("--account", default="real")
     s.add_argument("--reason")
     s.add_argument("--override", action="store_true", help="allow lowering a stop")
     s.add_argument("--offline", action="store_true")
     s.set_defaults(func=cmd_plan_update)
+
+    s = psub.add_parser("levels", help="candidate close-based stops and T1s for an entry, measured against your rules (picks none)")
+    s.add_argument("ticker")
+    s.add_argument("--entry", type=float, required=True, help="the entry price you have in mind")
+    s.add_argument("--atr-mult", type=float, default=2.0, help="ATR(14) multiple for the ATR candidate (default 2)")
+    s.add_argument("--t1-r", type=float, default=1.5, help="extra R multiple to show T1 at, besides 1R and 2R (default 1.5)")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_plan_levels)
 
     s = psub.add_parser("drop", help="drop a pending idea")
     s.add_argument("ticker")
@@ -1233,6 +1329,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--stop", type=float, required=True)
     s.add_argument("--t1", type=float)
     s.add_argument("--out-by", type=date.fromisoformat)
+    s.add_argument("--ack-earnings", action="store_true", help="record that you know earnings fall inside the hold")
     s.add_argument("--offline", action="store_true")
     s.set_defaults(func=cmd_paper)
 

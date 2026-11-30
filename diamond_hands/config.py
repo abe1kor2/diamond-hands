@@ -58,6 +58,9 @@ class Rules:
     risk_per_trade_pct: float = 1
     max_position_pct: float = 10
     max_open_ideas: int = 8
+    min_reward_risk: float = 1.0  # reward:risk to T1
+    max_total_open_risk_pct: float = 6  # risk-to-stop across open real positions, % of equity
+    min_order: float = 0  # smallest position worth sizing, in base currency
 
 
 @dataclass
@@ -73,6 +76,13 @@ class AlertCfg:
     relative_volume_flag: float = 1.5
     big_candle_body_pct: float = 3.0
     sentiment_shift_flag: float = 20
+
+
+@dataclass
+class AccountCfg:
+    equity: float | None = None
+    cash: float | None = None
+    cash_buffer_pct: float = 0.0
 
 
 @dataclass
@@ -92,6 +102,7 @@ class Config:
     ca_index: str = "XIU.TO"
     sector_index: dict[str, str] = field(default_factory=dict)
     aliases: dict[str, str] = field(default_factory=dict)  # CDR -> US underlying, e.g. NVDA.NE -> NVDA
+    accounts: dict[str, AccountCfg] = field(default_factory=dict)
     root: Path = ROOT
     from_file: bool = False
 
@@ -110,6 +121,24 @@ class Config:
         """The listing that reports earnings, dividends and filings (the alias target, else the ticker)."""
         t = ticker.upper()
         return self.aliases.get(t, t)
+
+    def same_company(self, ticker: str) -> set[str]:
+        """The ticker, its underlying, and every other alias of that underlying."""
+        u = self.underlying(ticker)
+        return {ticker.upper(), u} | {k for k, v in self.aliases.items() if v == u}
+
+    def account(self, name: str) -> AccountCfg | None:
+        for k, v in self.accounts.items():
+            if k.lower() == str(name).lower():
+                return v
+        return None
+
+    def total_equity(self) -> float | None:
+        """Equity across real accounts: the sum of `accounts` equity when every account sets one, else account_equity."""
+        eqs = [a.equity for a in self.accounts.values()]
+        if eqs and all(e is not None for e in eqs):
+            return float(sum(eqs))
+        return self.account_equity
 
 
 def _pair(value: Any, name: str) -> tuple[float, float]:
@@ -183,6 +212,23 @@ def system_timezone() -> str:
     return "America/New_York"
 
 
+def _accounts(raw: Any) -> dict[str, AccountCfg]:
+    if not raw:
+        return {}
+    if not isinstance(raw, dict):
+        raise ConfigError("accounts must be a mapping like {TFSA: {equity: 40000, cash: 5000}}")
+    out = {}
+    for name, v in raw.items():
+        v = v or {}
+        if not isinstance(v, dict):
+            raise ConfigError(f"accounts.{name} must be a mapping")
+        if str(name) == "paper":
+            raise ConfigError("accounts: 'paper' is reserved for the paper book")
+        num = lambda k: float(v[k]) if v.get(k) not in (None, "") else None  # noqa: E731
+        out[str(name)] = AccountCfg(num("equity"), num("cash"), float(v.get("cash_buffer_pct") or 0))
+    return out
+
+
 def load_config(path: Path | str | None = None) -> Config:
     """Load config.yaml. An explicit path must exist; the default one is optional."""
     explicit = path is not None
@@ -230,6 +276,7 @@ def load_config(path: Path | str | None = None) -> Config:
         ca_index=str(bm.get("ca_index") or "XIU.TO"),
         sector_index={str(k).upper(): str(v) for k, v in (bm.get("sector") or {}).items()},
         aliases={str(k).upper(): str(v).upper() for k, v in (raw.get("aliases") or {}).items()},
+        accounts=_accounts(raw.get("accounts")),
         root=path.resolve().parent,
         from_file=path.exists(),
     )

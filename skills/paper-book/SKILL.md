@@ -20,6 +20,5 @@ description: Run and report the virtual paper account. Use for paper trade order
 - Ledger: `uv run dh paper ledger [--limit N]`
 
 ## Not built yet
-- Capping paper orders and positions at `rules.max_open_ideas` (the risk card shows the count but doesn't stop the order).
 - Day change, and today's fills, targets, stops and expiries on the scorecard.
 - Finalizing provisional FX rates with a new entry.
