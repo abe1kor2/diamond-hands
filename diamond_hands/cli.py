@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
@@ -15,15 +16,15 @@ from . import events as ev
 from .alerts import Alert, Dispatcher
 from .analytics import Analytics, compute as compute_analytics, ext_hours_summary
 from .config import Config, ConfigError, infer_currency, is_canadian, load_config
-from .data import nasdaq, yahoo
+from .data import http, nasdaq, yahoo
 from .data.fx import FxConverter, usdcad
 from .data.http import DataError
 from .indicators import pct
 from .models import Quote, Series, is_final
 from .paper import PaperBook
 from .plans import PAPER, CardContext, Plan, PlanBook, plan_line, risk_card, sized_shares, trigger_label
-from .store import Store, new_id
-from .timeutil import fmt_day, fmt_time, local, now_utc, parse_date, parse_dt
+from .store import ReadOnlyError, Store, new_id, read_only, set_read_only
+from .timeutil import fmt_day, fmt_time, local, now_utc, parse_date, parse_dt, parse_now, pin_now, pinned
 from .watch import check_plan
 
 
@@ -518,7 +519,9 @@ def cmd_expected_move(app: App, args) -> int:
         print(note)
     if q.market_status and q.market_status.lower() != "open":
         print(f"Market {q.market_status.lower()}: option quotes may be stale until the next session.")
-    if not args.no_save:
+    if read_only():
+        print(f"Not saved: read-only run ({read_only()}).")
+    elif not args.no_save:
         app.store.append(EXPECTED_MOVES, em.record(), "em")
         print(f"Saved to state/{EXPECTED_MOVES}; `dh reaction {sym}` compares against it after the report.")
     print(f"Source: {em.source}, {q.source} quote.")
@@ -745,8 +748,13 @@ def cmd_calendar(app: App, args) -> int:
     return 0
 
 
+def _paper_note() -> str:
+    return f"Paper fills not processed: read-only run ({read_only()})."
+
+
 def cmd_watch(app: App, args) -> int:
     now = now_utc()
+    dry = args.dry_run or bool(read_only())
     status, alerts, gaps, used = [], [], [], set()
     for p in app.plans.active("real"):
         try:
@@ -758,8 +766,13 @@ def cmd_watch(app: App, args) -> int:
         line, al = check_plan(app.cfg, p, s, now)
         status.append(line)
         alerts += al
-    paper = app.paper.process(now) if app.cfg.paper_book.enabled else []
-    new = app.dispatcher.send(alerts, dry_run=args.dry_run)
+    if not app.cfg.paper_book.enabled:
+        paper = []
+    elif read_only():
+        paper = [_paper_note()]
+    else:
+        paper = app.paper.process(now)
+    new = app.dispatcher.send(alerts, dry_run=dry)
 
     if args.json:
         print(json.dumps({"status": status, "new_alerts": [a.text() for a in new], "gaps": gaps, "paper": paper}, indent=2))
@@ -869,6 +882,7 @@ def _cross_check(sym: str, primary: Series, now: datetime) -> tuple[str | None, 
 
 def cmd_close_check(app: App, args) -> int:
     now = now_utc()
+    dry = args.dry_run or bool(read_only())
     status, alerts, gaps, checks = [], [], [], []
     skipped: dict[str, list[str]] = {}
     for p in app.plans.active("real"):
@@ -904,11 +918,15 @@ def cmd_close_check(app: App, args) -> int:
 
     paper = []
     if app.cfg.paper_book.enabled and app.paper.state().started:
-        paper += app.paper.process(now)
-        paper.append(app.paper.snapshot(now))
-        paper.append(app.paper.scorecard(now))
+        if read_only():
+            paper.append(_paper_note())
+            paper.append(app.paper.scorecard(now))
+        else:
+            paper += app.paper.process(now)
+            paper.append(app.paper.snapshot(now))
+            paper.append(app.paper.scorecard(now))
 
-    new = app.dispatcher.send(alerts, dry_run=args.dry_run)
+    new = app.dispatcher.send(alerts, dry_run=dry)
     if args.json:
         print(json.dumps({"status": status, "new_alerts": [a.text() for a in new], "checks": checks, "gaps": gaps, "paper": paper}, indent=2))
         return 0
@@ -933,8 +951,11 @@ def cmd_paper(app: App, args) -> int:
     if not app.cfg.paper_book.enabled:
         return fail("paper_book.enabled is false in config.yaml.")
     pb = app.paper
-    pb.start()
     cmd = args.paper_cmd
+    if read_only() and cmd not in ("scorecard", "ledger"):
+        return fail(f"Paper {cmd} records entries, so it doesn't run in a read-only run ({read_only()}).")
+    if not read_only():
+        pb.start()
 
     if cmd == "buy":
         t = args.ticker.upper()
@@ -1023,6 +1044,8 @@ def _trigger_args(p: argparse.ArgumentParser, required: bool) -> None:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="dh", description="Diamond Hands: facts-first swing-trading partner.")
     p.add_argument("--config", type=Path, default=None, help="path to config.yaml (optional; default: repo root)")
+    p.add_argument("--now", help="pin the clock to an ISO time with offset, e.g. 2026-11-27T16:05-05:00 (also DH_NOW); the run is read-only")
+    p.add_argument("--replay", help="serve every price/data request from this folder of saved responses (also DH_REPLAY); the run is read-only")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -1126,7 +1149,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("close-check", help="after-close: close-based stops, analytics flags, trailing stops, paper scorecard")
     s.add_argument("--json", action="store_true")
-    s.add_argument("--dry-run", action="store_true")
+    s.add_argument("--dry-run", action="store_true", help="don't mark alerts as sent")
     s.set_defaults(func=cmd_close_check)
 
     paper = sub.add_parser("paper", help="paper book")
@@ -1175,14 +1198,41 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _runtime(args) -> None:
+    """Per-run settings: the clock, record/replay, and read-only mode. Each run starts from a clean slate."""
+    nasdaq.reset()
+    yahoo.reset()
+    now = args.now or os.environ.get("DH_NOW")
+    pin_now(parse_now(now) if now else None)
+    replay = args.replay or os.environ.get("DH_REPLAY")
+    if replay and not Path(replay).is_dir():
+        raise ValueError(f"--replay {replay}: no such folder")
+    http.configure(replay, os.environ.get("DH_RECORD"))
+    reasons = []
+    if pinned() is not None:
+        reasons.append("the clock is pinned with --now/DH_NOW, so new entries would be backdated")
+    if replay:
+        reasons.append("data is replayed from saved responses")
+    set_read_only("; ".join(reasons) or None)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    try:
+        _runtime(args)
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
     try:
         cfg = load_config(args.config)
     except ConfigError as e:
         print(f"config error: {e}", file=sys.stderr)
         return 2
-    return args.func(App(cfg), args) or 0
+    try:
+        return args.func(App(cfg), args) or 0
+    except ReadOnlyError as e:
+        print(f"{e}. Run without --now/--replay to record anything.", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

@@ -1,6 +1,9 @@
 import pytest
+import requests
 
+from diamond_hands import store, timeutil
 from diamond_hands.config import load_config
+from diamond_hands.data import http, nasdaq, yahoo
 
 CONFIG = """
 timezone: America/St_Johns
@@ -12,6 +15,27 @@ paper_book:
   starting_capital: 100000
   benchmark: VFV.TO
 """
+
+
+@pytest.fixture(autouse=True)
+def isolated(tmp_path_factory, monkeypatch):
+    """Every test: a throwaway DH_HOME, an unpinned clock, no replay, writable state, and no network."""
+    for var in ("DH_NOW", "DH_REPLAY", "DH_RECORD"):
+        monkeypatch.delenv(var, raising=False)
+    timeutil.pin_now(None)
+    http.configure(None, None)
+    store.set_read_only(None)
+    nasdaq.reset()
+    yahoo.reset()
+
+    def no_network(self, request, *a, **k):
+        raise RuntimeError(f"network call during tests: {request.method} {request.url}")
+
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", no_network)
+    yield
+    timeutil.pin_now(None)
+    http.configure(None, None)
+    store.set_read_only(None)
 
 
 @pytest.fixture

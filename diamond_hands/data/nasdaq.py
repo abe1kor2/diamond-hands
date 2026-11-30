@@ -24,7 +24,7 @@ from urllib.parse import quote as urlquote
 from zoneinfo import ZoneInfo
 
 from ..models import Bar, Quote, Series
-from ..timeutil import now_utc
+from ..timeutil import now_utc, pinned
 from .http import DataError, get
 
 SOURCE = "Nasdaq"
@@ -42,6 +42,12 @@ _class_cache: dict[str, str] = {}
 _info_cache: dict[str, tuple[float, dict, str]] = {}
 _NUM = re.compile(r"-?\d[\d,]*\.?\d*|-?\.\d+")
 _DATE = re.compile(r"[A-Z][a-z]{2} \d{1,2}, \d{4}")
+
+
+def reset() -> None:
+    """Forget cached quote info (each run starts fresh)."""
+    _class_cache.clear()
+    _info_cache.clear()
 
 
 def covers(symbol: str) -> bool:
@@ -225,7 +231,8 @@ def fetch_intraday(symbol: str) -> Series:
     """Latest session's 1-minute prices as point bars (open = high = low = close)."""
     s = symbol.upper()
     _, ac = info(s)
-    pts = chart_points(_chart(s, ac))
+    pin = pinned()
+    pts = [(t, v) for t, v in chart_points(_chart(s, ac)) if pin is None or t <= pin]
     if not pts:
         raise DataError(SOURCE, f"{s}: no intraday points")
     bars = [Bar(t, t.astimezone(ET).date(), v, v, v, v, 0.0, _session(t)) for t, v in pts]

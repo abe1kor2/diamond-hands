@@ -1,13 +1,39 @@
-"""Time helpers. Every user-facing time is shown in the trader's zone."""
+"""Time helpers. Every user-facing time is shown in the trader's zone.
+
+`now_utc()` is the only clock. `--now` / `DH_NOW` pin it so a command can be replayed on a past date.
+"""
 
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
+_pinned: datetime | None = None
+
+
+def pin_now(dt: datetime | None) -> None:
+    """Pin the clock (None unpins it). Every module reads time through now_utc()."""
+    global _pinned
+    _pinned = dt.astimezone(timezone.utc) if dt is not None else None
+
+
+def pinned() -> datetime | None:
+    return _pinned
+
 
 def now_utc() -> datetime:
-    return datetime.now(timezone.utc)
+    return _pinned if _pinned is not None else datetime.now(timezone.utc)
+
+
+def parse_now(value: str) -> datetime:
+    """An ISO datetime with a UTC offset, e.g. 2026-11-27T16:05-05:00."""
+    try:
+        dt = datetime.fromisoformat(str(value).strip())
+    except ValueError as e:
+        raise ValueError(f"--now {value!r} is not an ISO datetime; use e.g. 2026-11-27T16:05-05:00") from e
+    if dt.tzinfo is None:
+        raise ValueError(f"--now {value!r} needs a UTC offset, e.g. 2026-11-27T16:05-05:00")
+    return dt
 
 
 def from_unix(ts: float) -> datetime:

@@ -7,11 +7,9 @@ from datetime import date, datetime, time
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-import requests
-
 from ..models import Bar, Quote, Series
-from ..timeutil import from_unix, now_utc
-from .http import DataError, get, session
+from ..timeutil import from_unix, now_utc, pinned
+from .http import DataError, get, prime
 
 SOURCE = "Yahoo Finance"
 CAL_SOURCE = "Yahoo Finance calendar"
@@ -59,9 +57,14 @@ def fetch_chart(symbol: str, range_: str = "2y", interval: str = "1d", prepost: 
         bars.append(Bar(ts, ts.astimezone(tz).date(), float(o), float(h), float(l), float(c), float(v or 0), sess))
     if daily:
         bars = _dedupe_days(bars)
+    pin = pinned()
+    if pin is not None:  # replaying a past date: drop bars that start after the pinned clock
+        bars = [b for b in bars if b.ts <= pin]
     if not bars:
         raise DataError(SOURCE, f"{symbol}: no bars returned")
     as_of = from_unix(meta["regularMarketTime"]) if meta.get("regularMarketTime") else None
+    if pin is not None and as_of is not None and as_of > pin:
+        as_of = None
     return Series(symbol.upper(), SOURCE, now_utc(), meta.get("currency"), tzname, bars, meta, as_of)
 
 
@@ -147,10 +150,7 @@ def _get_crumb() -> str:
     global _crumb
     if _crumb:
         return _crumb
-    try:
-        session().get("https://fc.yahoo.com", timeout=10)  # sets the session cookie; a 404 here is normal
-    except requests.RequestException:
-        pass
+    prime("https://fc.yahoo.com")  # sets the session cookie; a 404 here is normal
     crumb = get(CRUMB_URL, CAL_SOURCE).text.strip()
     if not crumb or "<" in crumb or " " in crumb:
         raise DataError(CAL_SOURCE, "could not obtain a session crumb")
@@ -178,3 +178,9 @@ def fetch_calendar(symbol: str) -> Calendar:
     exd = ce.get("exDividendDate")
     ex_div = from_unix(exd["raw"]).astimezone(ny).date() if isinstance(exd, dict) and exd.get("raw") else None
     return Calendar(symbol.upper(), earnings, ex_div, CAL_SOURCE, now_utc())
+
+
+def reset() -> None:
+    """Forget the session crumb (each run starts fresh)."""
+    global _crumb
+    _crumb = None
