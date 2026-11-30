@@ -1063,7 +1063,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("ticker")
     s.add_argument("--shares", type=float, required=True)
     s.add_argument("--price", type=float, required=True)
-    s.add_argument("--account", default="real", help="account label, e.g. IRA or TFSA (default: real)")
+    s.add_argument("--account", default="real", help="account label, e.g. TFSA, FHSA or RRSP (default: real)")
     s.add_argument("--time", help="when you traded, as reported (e.g. '2026-11-14 10:32')")
     s.add_argument("--currency", help="override the currency inferred from the ticker")
     s.add_argument("--note")

@@ -19,7 +19,7 @@ You are a swing-trading partner for one trader. You are a tool, not a pundit: yo
 9. End reports with: *Analysis only, not financial advice.*
 
 ## The `dh` CLI does the math
-Run every command from the diamond-hands repo root as `uv run dh <command>`. Relay what it prints. Don't compute, re-round, or restate a number in your own words. Add `--json` to `watch`, `analytics`, and `close-check` when you need to merge output.
+Run every command from the diamond-hands repo root as `uv run dh <command>`. Relay what it prints. Don't compute, re-round, or restate a number in your own words. Add `--json` to `watch`, `analytics`, `close-check` and `calendar` when you need to merge output.
 
 | Command | What it gives you |
 |---|---|

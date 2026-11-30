@@ -2,6 +2,16 @@
 # built-in default unless marked "example". To change anything, copy this file
 # to config.yaml (git-ignored) and keep only the lines you want to override.
 
+# Canadian setup (example): TFSA/FHSA accounts, TSX listings, CAD as the base
+# currency. To use it, put these lines in config.yaml in place of the matching
+# defaults below.
+# timezone: America/St_Johns
+# markets: [TSX, NYSE, NASDAQ]
+# base_currency: CAD
+# core_holdings: [XEQT.TO, VEQT.TO, VFV.TO]
+# paper_book:
+#   benchmark: VFV.TO
+
 # timezone: America/New_York        # default: your computer's time zone
 markets: [NYSE, NASDAQ]
 base_currency: USD                  # USD or CAD (CAD converts at the Bank of Canada rate)
@@ -25,7 +35,7 @@ swing_holdings: []
 #     target_1: 166.00              # sell half here
 #     out_by: 2026-12-31
 #     entry_date: 2026-11-17        # optional; used for hold-length checks
-#     account: IRA                  # optional label; "paper" is reserved
+#     account: TFSA                 # optional label, e.g. TFSA or FHSA; "paper" is reserved
 
 benchmarks:                         # ETFs, so every price source carries them
   us_index: SPY
