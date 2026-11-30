@@ -29,7 +29,7 @@ Use WebSearch to find each item, then WebFetch to read every page you cite. Use 
 | Reported numbers and guidance | The company's press release (investor-relations site, Business Wire, GlobeNewswire) | The transcript |
 | Analyst reactions and price targets | CNBC's "what analysts are saying" roundup | Investing.com, MarketWatch, Yahoo Finance or Reuters coverage of rating and target changes |
 | Options-implied move (only if `dh` had no saved snapshot) | Saxo options brief | Another write-up that states the implied move |
-| Retail mood | Articles that quote Stocktwits sentiment (Stocktwits pages refuse direct fetches) | Reddit threads in r/stocks, r/investing or r/wallstreetbets |
+| Retail mood | Articles that quote Stocktwits or Reddit sentiment (don't fetch either site; both refuse automated requests) | None: write "no retail read" |
 | Short reports and controversies | Whatever the coverage above mentions | — |
 
 Useful searches: `<Company> earnings call transcript Q<n> <year>`, `<Company> analysts price targets after earnings`, `<Company> options implied move earnings`, `<TICKER> Stocktwits sentiment earnings`.

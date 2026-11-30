@@ -10,7 +10,7 @@ description: Measure crowd and market sentiment for a ticker or the whole market
 Report the mood as numbers and quotes. Never turn it into a call. With no ticker given, cover all holdings plus market mood.
 
 ## Sources
-StockTwits public streams, Reddit (r/stocks, r/investing, r/wallstreetbets, r/CanadianInvestor), news headline tone. Market-wide: CNN Fear & Greed, AAII survey, CBOE put/call, VIX. X is not used (no free API).
+StockTwits public streams, news headline tone. Market-wide: CNN Fear & Greed, AAII survey, CBOE put/call, VIX. Not used: X (no free API) and Reddit (its API needs an approved app and keys).
 
 ## Method
 1. Collect posts for the last 24h and last 7 days. Drop bots, spam, duplicates, and paid promos.
