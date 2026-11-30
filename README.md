@@ -59,14 +59,14 @@ Plugin commands are namespaced (`/diamond-hands:brief`); the short form works wh
 | `/volume TICKER` | Relative volume only | ✅ |
 | `/candles TICKER` | Last 5 daily candles | ✅ |
 | `/paper` | Paper book orders and scorecard | ✅ |
-| `/close` | After-close check | ✅ (no calendar heads-up) |
+| `/close` | After-close check | ✅ |
 | `/brief` | Pre-market brief | partial |
 | `/week` | Weekly review | partial |
 | `/deep-dive TICKER` | Everything on one ticker | partial |
 | `/news [TICKER]` | Material news and filings | planned |
 | `/sentiment [TICKER\|market]` | Crowd mood, buy-the-dip vs sell-the-top | planned |
 | `/mood` | Fear & Greed, put/call, VIX, AAII | planned |
-| `/calendar [days]` | Earnings, macro, out-by dates | planned |
+| `/calendar [days]` | Earnings, ex-dividend dates, key economic releases, NYSE holidays, out-by dates | ✅ |
 | `/odds TICKER` | How often the setup worked historically | planned |
 
 ## Data sources
@@ -74,7 +74,7 @@ All public, no key needed.
 
 | Source | Used for |
 |---|---|
-| Nasdaq | US stocks and ETFs: live quotes, daily bars, pre-market and after-hours, earnings dates and EPS surprises, option chains |
+| Nasdaq | US stocks and ETFs: live quotes, daily bars, pre-market and after-hours, earnings dates and EPS surprises, option chains, dividends; the economic calendar |
 | Yahoo Finance | Fallback for all of the above, and the only source for TSX tickers |
 | Bank of Canada Valet | Official USD/CAD rate, only when CAD and USD are mixed |
 

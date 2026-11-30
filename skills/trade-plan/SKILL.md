@@ -11,7 +11,7 @@ Every trade gets these before it starts, using `config.yaml` `rules`:
 - **Stop:** close-based, about 7–10% under entry or under the weekly trend.
 - **Out-by:** 4–8 weeks.
 - **Size:** about 1% equity at risk to the stop, capped at 10% of equity.
-- **Catalysts inside the hold:** earnings (from `dh`). Ex-dividend and macro releases come from `calendar` (not built yet).
+- **Catalysts inside the hold:** earnings (from `dh`). Ex-dividend dates and key releases: `uv run dh calendar TICKER --days <days until out-by>` (the economic calendar only reaches about three weeks ahead).
 
 The trader supplies the levels. If the trigger, stop, T1 or out-by date is missing, ask for it; don't pick one.
 

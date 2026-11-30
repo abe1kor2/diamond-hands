@@ -6,14 +6,15 @@ import argparse
 import json
 import sys
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from . import DISCLAIMER, __version__
 from . import earnings as earn
+from . import events as ev
 from .alerts import Alert, Dispatcher
 from .analytics import Analytics, compute as compute_analytics, ext_hours_summary
-from .config import Config, ConfigError, infer_currency, load_config
+from .config import Config, ConfigError, infer_currency, is_canadian, load_config
 from .data import nasdaq, yahoo
 from .data.fx import FxConverter, usdcad
 from .data.http import DataError
@@ -637,6 +638,113 @@ def cmd_reaction(app: App, args) -> int:
     return 0
 
 
+def _ticker_events(app: App, sym: str, start: date, plans: list[Plan], on_watchlist: bool) -> tuple[list[ev.Event], list[str], str | None]:
+    """(events, gaps, 'no date' note) for one ticker: its next earnings report and declared ex-dividend dates."""
+    out, gaps, no_date = [], [], None
+    try:
+        dates, note = app.earnings(sym)
+    except DataError as e:
+        dates, note = None, ""
+        gaps.append(f"[{sym}] earnings date: {e}")
+    if dates is None and note:
+        no_date = f"{sym} ({note})"
+    elif dates:
+        timing = earn.timing_from_note(note)
+        upcoming = [d for d in dates if d >= start]
+        if timing is None and len(upcoming) == 1 and nasdaq.covers(sym):
+            try:
+                timing = nasdaq.report_timing(sym, upcoming[0])
+            except DataError:
+                pass
+        from_nasdaq = note.startswith(nasdaq.SOURCE)
+        source = f"{nasdaq.SOURCE} earnings date" if from_nasdaq else note.split(":")[0]
+        out += ev.earnings_events(sym, dates, timing, source, from_nasdaq, start, plans, on_watchlist)
+    if nasdaq.covers(sym):
+        try:
+            out += ev.dividend_events(sym, nasdaq.fetch_dividends(sym), start, plans, on_watchlist)
+        except DataError as e:
+            gaps.append(f"[{sym}] dividends: {e}")
+    else:
+        gaps.append(f"[{sym}] dividends: not checked (Nasdaq covers US listings only)")
+    return out, gaps, no_date
+
+
+def _econ_events(start: date, end: date, countries: list[str]) -> tuple[list[ev.Event], list[str]]:
+    """Key releases for each weekday in the window. A day with no listing is reported, not skipped silently;
+    Nasdaq sometimes answers "no record" for a day it listed earlier."""
+    rows: dict[date, list[nasdaq.EconRow]] = {}
+    missing: list[date] = []
+    gaps = []
+    d = start
+    while d <= end:
+        if d.weekday() < 5:
+            try:
+                day_rows = nasdaq.fetch_econ_day(d)
+            except DataError as e:
+                gaps.append(f"economic calendar from {ev.long_day(d)} on: {e}")
+                break
+            if day_rows is None:
+                missing.append(d)
+            else:
+                rows[d] = day_rows
+        d += timedelta(days=1)
+    warn = ev.econ_date_check(rows)
+    return ev.key_releases([r for day_rows in rows.values() for r in day_rows], countries), ([warn] if warn else []) + ev.missing_econ_days(missing, list(rows)) + gaps
+
+
+def cmd_calendar(app: App, args) -> int:
+    cfg = app.cfg
+    if args.days < 1:
+        return fail("--days must be at least 1")
+    start = app.today()
+    end = start + timedelta(days=args.days - 1)
+    plans = app.plans.active(None)
+    tickers = [t.upper() for t in args.tickers] or list(dict.fromkeys([p.ticker for p in plans] + cfg.watchlist))
+
+    events: list[ev.Event] = ev.market_events(start, end) + ev.outby_events(plans, start, end)
+    gaps: list[str] = []
+    no_dates: list[str] = []
+    for sym in tickers:
+        found, g, no_date = _ticker_events(app, sym, start, [p for p in plans if p.ticker == sym], sym in cfg.watchlist)
+        events += found
+        gaps += g
+        if no_date:
+            no_dates.append(no_date)
+
+    countries = [ev.US] + ([ev.CANADA] if cfg.base_currency == "CAD" or any(is_canadian(t) for t in tickers) else [])
+    if not args.no_macro:
+        found, g = _econ_events(start, end, countries)
+        events += found
+        gaps += g
+    if any(is_canadian(t) for t in tickers):
+        gaps.append("TSX holidays: not built yet (NYSE only).")
+    events = [e for e in events if e.day <= end or "inside your" in e.note]  # past the window: only what lands inside a hold
+
+    if args.json:
+        print(json.dumps({
+            "start": start.isoformat(), "end": end.isoformat(), "timezone": cfg.timezone,
+            "events": [e.to_dict(cfg.timezone) for e in sorted(events, key=lambda e: (e.day, e.sort_at, e.text))],
+            "no_earnings_date": no_dates, "gaps": gaps,
+        }, indent=2))
+        return 0
+    for line in ev.render(events, start, end, cfg.timezone):
+        print(line)
+    if no_dates:
+        print("No earnings date listed: " + "; ".join(no_dates) + ".")
+    for g in gaps:
+        print(g)
+    used = {e.source for e in events}
+    notes = {
+        nasdaq.ECON_SOURCE: f"{nasdaq.ECON_SOURCE} (key {' and '.join('US' if c == ev.US else c for c in countries)} releases only; its times are Eastern)",
+        ev.HOLIDAY_SOURCE: f"{ev.HOLIDAY_SOURCE}, computed (one-off closures aren't included)",
+        f"{nasdaq.SOURCE} earnings date": f"{nasdaq.SOURCE} earnings dates (from Zacks; marked expected until the company reports)",
+    }
+    if used:
+        print("Sources: " + "; ".join(notes.get(s, s) for s in sorted(used)) + ".")
+    print(DISCLAIMER)
+    return 0
+
+
 def cmd_watch(app: App, args) -> int:
     now = now_utc()
     status, alerts, gaps, used = [], [], [], set()
@@ -938,6 +1046,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--peers", help="comma-separated peer tickers, e.g. AMD,AVGO,TSM")
     s.add_argument("--index", help="index ETF to compare with (default: the configured benchmark)")
     s.set_defaults(func=cmd_reaction)
+
+    s = sub.add_parser("calendar", help="earnings, ex-dividend dates, key economic releases, NYSE holidays and out-by dates, soonest first")
+    s.add_argument("tickers", nargs="*", help="default: every active plan plus the watchlist")
+    s.add_argument("--days", type=int, default=ev.DEFAULT_DAYS, help=f"window length in days, starting today (default {ev.DEFAULT_DAYS})")
+    s.add_argument("--no-macro", action="store_true", help="skip the economic calendar")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_calendar)
 
     s = sub.add_parser("holdings", help="what you hold, priced now, with P&L and distance to stop and T1")
     s.add_argument("--paper", action="store_true", help="show the paper book instead")

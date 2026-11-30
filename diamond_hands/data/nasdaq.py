@@ -9,6 +9,8 @@ Endpoints used:
   company/<SYM>/earnings-surprise  last four reports: date, EPS, consensus, surprise
   calendar/earnings?date=D      each company reporting that day, with before-open / after-close timing
   quote/<SYM>/option-chain      near-the-money option bids, asks and last trades by expiry
+  quote/<SYM>/dividends         declared dividends: ex-date, amount, payment date
+  calendar/economicevents?date=D  economic releases with ET times (see fetch_econ_day for its date quirk)
 The API is public but unofficial; every failure surfaces as DataError.
 """
 
@@ -392,3 +394,79 @@ def fetch_chain(symbol: str, start: date, days: int = 21) -> list[OptionRow]:
     if not rows:
         raise DataError(SOURCE, f"{s}: no options expiring {start} to {start + timedelta(days=days)}")
     return rows
+
+
+# ---------------------------------------------------------------- dividends
+
+
+@dataclass(frozen=True)
+class Dividend:
+    ex_date: date
+    amount: float | None
+    pay_date: date | None
+    declared: date | None
+    kind: str  # "Cash", ...
+
+
+def _mdy(value) -> date | None:
+    try:
+        return datetime.strptime(str(value).strip(), "%m/%d/%Y").date()
+    except ValueError:
+        return None
+
+
+def parse_dividends(payload: dict) -> list[Dividend]:
+    """Declared dividends, newest ex-date first. Rows without a readable ex-date are skipped."""
+    rows = ((((payload.get("data") or {}).get("dividends")) or {}).get("rows")) or []
+    out = []
+    for r in rows:
+        ex = _mdy(r.get("exOrEffDate"))
+        if ex is None:
+            continue
+        out.append(Dividend(ex, num(r.get("amount")), _mdy(r.get("paymentDate")), _mdy(r.get("declarationDate")), str(r.get("type") or "")))
+    return sorted(out, key=lambda d: d.ex_date, reverse=True)
+
+
+def fetch_dividends(symbol: str) -> list[Dividend]:
+    """Every dividend Nasdaq lists for the symbol ([] when it pays none)."""
+    s = symbol.upper()
+    _, ac = info(s)
+    return parse_dividends(_json(f"quote/{urlquote(s)}/dividends", {"assetclass": ac}, f"{s} dividends"))
+
+
+# ---------------------------------------------------------------- economic calendar
+
+
+ECON_SOURCE = "Nasdaq economic calendar"
+_HHMM = re.compile(r"^\d{1,2}:\d{2}$")
+
+
+@dataclass(frozen=True)
+class EconRow:
+    day: date
+    at: time | None  # Eastern time; None for all-day rows ("24H")
+    country: str
+    name: str
+
+
+def parse_econ(payload: dict, day: date) -> list[EconRow] | None:
+    """Rows for `day`, or None when the calendar has nothing published for it yet (data is null)."""
+    data = payload.get("data")
+    if not data:
+        return None
+    out = []
+    for r in data.get("rows") or []:
+        raw = str(r.get("gmt") or "").strip()  # labelled "gmt" but the times are Eastern (claims print 08:30)
+        at = datetime.strptime(raw, "%H:%M").time() if _HHMM.match(raw) else None
+        name = " ".join(str(r.get("eventName") or "").split())
+        if name:
+            out.append(EconRow(day, at, str(r.get("country") or "").strip(), name))
+    return out
+
+
+def fetch_econ_day(day: date) -> list[EconRow] | None:
+    """Economic releases on `day`.
+
+    The endpoint answers `date=D` with D-1's releases (checked Nov 30 2026: date=2026-12-05 returned
+    Friday Dec 4's payrolls), so this asks for the next day. `econ_date_check` flags it if that changes."""
+    return parse_econ(_json("calendar/economicevents", {"date": (day + timedelta(days=1)).isoformat()}, f"economic calendar {day}"), day)

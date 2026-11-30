@@ -1,15 +1,30 @@
 ---
 name: calendar
-description: Upcoming events that touch the trader's holdings and the market. Use for earnings dates, ex-dividend dates, Fed/BoC meetings, CPI/PPI/jobs releases, exchange holidays, and out-by dates.
+description: Upcoming events that touch the trader's holdings and the market. Use for earnings dates, ex-dividend dates, Fed/BoC decisions, CPI/PPI/jobs releases, exchange holidays and early closes, and out-by dates.
 ---
 
 # Calendar
 
-**Status: mostly not built yet.** What works today:
-- Earnings dates inside each hold: on the risk card (`uv run dh risk-card TICKER`), from Nasdaq (Yahoo Finance as fallback). When no date has been announced, the card says so.
-- Out-by dates: `uv run dh plan show`.
+Run:
+```
+uv run dh calendar [TICKER ...] [--days N] [--no-macro] [--json]
+```
+- With no tickers it covers every active plan (real and paper) plus the watchlist. The window starts today and runs 14 days unless `--days` says otherwise.
+- `--json` is for merging into another report (`morning-brief`, `after-close`, `weekly-review`).
 
-For anything else, reply "calendar: not built yet".
+It prints, day by day and soonest first, with the source in brackets on every line:
+- **Earnings**, with the time of day (before the open / after the close) when the source gives it. Nasdaq's dates come from Zacks and are marked "expected"; say "expected," not "confirmed."
+- **Ex-dividend dates** that the company has declared, with the amount and the payment date. Projected dividends are never shown.
+- **Key economic releases** from Nasdaq's economic calendar: the Fed decision and press conference, FOMC minutes, CPI, PPI, PCE, the jobs report, GDP, retail sales, ISM, JOLTS and Michigan sentiment, plus the Canadian equivalents and the BoC decision when the trader's base currency is CAD or they track a Canadian listing. Times are shown in the trader's time zone.
+- **NYSE holidays and 1:00 PM early closes**, computed from NYSE's standing rules. One-off closures (a national day of mourning) aren't predictable; say so if asked.
+- **Out-by dates** for active plans, and any open position already past its out-by date.
+- Next to each ticker event, how it touches the trader: "inside your hold, out by Dec 18," "after your out-by date," "pending idea," "watchlist."
+- After the window, "Later, inside a hold" lists further earnings or ex-dividend dates that land before a position's out-by date.
 
-## Planned spec
-List, soonest first, for the next 2 weeks (or the range asked): earnings (with time: before open / after close), ex-dividend, macro releases, central bank decisions, exchange holidays, and each plan's out-by date. Flag any event that falls inside an open hold. Cite the source for each date.
+Relay the lines as printed. Lead with anything marked "inside your hold" and any position past its out-by date.
+
+Limits to state when they matter:
+- Nasdaq's economic calendar lists about three weeks ahead; `dh` prints the day where it stops.
+- Nasdaq sometimes returns no listing for a day it listed earlier. When `dh` names such a day, say key releases that day may be missing; don't call the day quiet.
+- If `dh` warns that the release dates may be off by one, pass the warning on and don't rely on those days.
+- TSX holidays and dividends for Canadian listings aren't covered yet.

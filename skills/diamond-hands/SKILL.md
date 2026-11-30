@@ -34,6 +34,7 @@ Run every command from the diamond-hands repo root as `uv run dh <command>`. Rel
 | `dh close-check` | Close-based stops, analytics flags, trailing proposals, price cross-check, paper scorecard |
 | `dh paper buy\|sell\|cancel\|process\|scorecard\|ledger` | Paper book |
 | `dh fx` | Bank of Canada USD/CAD |
+| `dh calendar [TICKER ...] [--days N] [--json]` | Earnings, ex-dividend dates, key economic releases, NYSE holidays and out-by dates, flagged when inside a hold |
 | `dh expected-move TICKER` | Options-implied move before an earnings report; saves a snapshot |
 | `dh reaction TICKER --peers A,B [--index QQQ] [--timing after-close\|before-open]` | Price reaction around the latest earnings report vs peers, the index and the saved implied move |
 
@@ -78,5 +79,5 @@ Use: "matched your rule," "closed below," "touched," "is X% from," "volume was,"
 Avoid: "you should," "I recommend," "don't buy," "good entry," "looks weak," "bullish setup" (as a call), "guaranteed," "safe."
 
 ## Build status
-**Built:** holdings, earnings-recap, trade-log, trade-plan, level-watch, analytics, paper-book, after-close (except the calendar heads-up).
-**Not built yet:** news-watch, sentiment and market mood, calendar beyond earnings-inside-hold, setup-odds. When a request needs one of these, say "<sub-skill>: not built yet" and carry on with the rest. Don't fill in with web searches or estimates. (`earnings-recap` is the one sub-skill that reads the web, by design, under its own reading rules.)
+**Built:** holdings, earnings-recap, calendar, trade-log, trade-plan, level-watch, analytics, paper-book, after-close.
+**Not built yet:** news-watch, sentiment and market mood, setup-odds. When a request needs one of these, say "<sub-skill>: not built yet" and carry on with the rest. Don't fill in with web searches or estimates. (`earnings-recap` is the one sub-skill that reads the web, by design, under its own reading rules.)
