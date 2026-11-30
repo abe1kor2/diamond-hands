@@ -40,6 +40,7 @@ To look at a past day exactly as it was, put `--now 2026-11-27T16:05-05:00` (and
 | `dh calendar [TICKER ...] [--days N] [--json]` | Earnings, ex-dividend dates, key economic releases, NYSE and TSX holidays and out-by dates, flagged when inside a hold |
 | `dh market-open [--market NYSE\|TSX] [--quiet]` | Exit 0 when the market is open now, 1 when closed, with the reason |
 | `dh news [TICKER ...] [--hours 48] [--all] [--quiet]` | New SEC filings and headlines, tagged, with the price move and the plan |
+| `dh financials TICKER [--quarters 6]` | Reported revenue, margins, net income, diluted EPS, YoY and TTM from SEC XBRL |
 | `dh expected-move TICKER` | Options-implied move before an earnings report; saves a snapshot |
 | `dh reaction TICKER --peers A,B [--index QQQ] [--timing after-close\|before-open]` | Price reaction around the latest earnings report vs peers, the index and the saved implied move |
 
@@ -56,7 +57,7 @@ None needed. Without a `config.yaml`, `dh` uses built-in defaults: the trading r
 | what they hold, how positions are doing, a ticker's current price | `holdings` |
 | mood, what people are saying, buy the dip vs sell the top | `sentiment` |
 | volume, candles, trend, moving averages, RSI, support/resistance | `analytics` |
-| an earnings report, the call, how the market is taking it | `earnings-recap` |
+| an earnings report, the call, reported numbers, how the market is taking it | `earnings-recap` |
 | news, filings, CEO changes, lawsuits, analyst moves | `news-watch` |
 | where prices sit vs stops, targets, buy zones | `level-watch` |
 | a new trade idea, a plan, sizing, where a stop could go | `trade-plan` |

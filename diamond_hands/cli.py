@@ -13,6 +13,7 @@ from pathlib import Path
 from . import DISCLAIMER, __version__
 from . import earnings as earn
 from . import events as ev
+from . import financials as fin
 from . import news as nw
 from .alerts import Alert, Dispatcher
 from .analytics import Analytics, compute as compute_analytics, ext_hours_summary
@@ -20,6 +21,7 @@ from .config import Config, ConfigError, infer_currency, is_canadian, load_confi
 from .data import http, nasdaq, yahoo
 from .data.fx import FxConverter, usdcad
 from .data.http import DataError
+from .data.sec import SecClient
 from .indicators import pct
 from .models import Quote, Series, is_final
 from .paper import PaperBook
@@ -1212,6 +1214,33 @@ def cmd_news(app: App, args) -> int:
     return 0
 
 
+def cmd_financials(app: App, args) -> int:
+    t = args.ticker.upper()
+    sym = app.cfg.underlying(t)
+    via = sym if sym != t else None
+    try:
+        client = SecClient(app.cfg.sec_user_agent)
+        hit = client.lookup(sym)
+        if hit is None:
+            where = "Canadian-only issuers file on SEDAR+" if is_canadian(sym) else "SEC lists no filer with this ticker"
+            print(f"{t}" + (f" (via {via})" if via else "") + f": not covered (no SEC filings; {where}).")
+            return 0
+        cik, company = hit
+        facts = client.companyfacts(cik)
+    except DataError as e:
+        return fail(f"[{t}] {e}")
+    rep = fin.build(t, company, facts, args.quarters)
+    if rep is None:
+        print(f"{t}: not covered ({company} files no us-gaap or ifrs-full facts in SEC XBRL).")
+        return 0
+    if args.json:
+        print(json.dumps(fin.to_dict(rep), indent=2, default=str))
+        return 0
+    for line in fin.lines(rep, via):
+        print(line)
+    return 0
+
+
 # ---- parser ----------------------------------------------------------------
 
 
@@ -1408,6 +1437,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--json", action="store_true")
     s.add_argument("--dry-run", action="store_true", help="don't record items as seen")
     s.set_defaults(func=cmd_news)
+
+    s = sub.add_parser("financials", help="reported quarterly financials from SEC XBRL: revenue, margins, net income, diluted EPS, YoY, TTM")
+    s.add_argument("ticker")
+    s.add_argument("--quarters", type=int, default=6, help="how many quarters to show (default 6)")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_financials)
 
     return p
 

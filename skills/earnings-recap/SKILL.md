@@ -20,13 +20,21 @@ uv run dh reaction TICKER --peers A,B,C [--index QQQ] [--timing after-close|befo
 - It prints EPS against consensus, the pre-report close against the prior month and the 52-week range, the earnings-night after-hours trade (available until 4 PM ET the next day), the first session after the report, every session since for the stock, its peers and the index, the change since the pre-report close, the saved options-implied move, and the trader's stop and T1 distances. Report any large single-session move and find its cause in the coverage; it may have nothing to do with the earnings.
 - If the trader holds another listing of the same company (a Canadian depositary receipt, for example), also run `uv run dh quote <that ticker>`.
 
-## 2. Research (web)
+## 2. Reported numbers (`dh`)
+```
+uv run dh financials TICKER [--quarters 6]
+```
+- Revenue, gross margin, operating margin, net income and diluted EPS by quarter, each against the same quarter a year earlier, plus TTM, from SEC XBRL. Every line cites the filing (`SEC XBRL, 10-Q filed 2026-08-26`). A Q4 row is the fiscal year minus Q1–Q3 and is labelled "derived"; its diluted EPS shows "—".
+- US filers (us-gaap) and 40-F filers (ifrs-full, mostly annual). A ticker with no SEC filings prints "not covered"; a CDR uses its underlying (`aliases:`).
+- Use these first. The press release is the fallback only for a quarter SEC doesn't have yet: `dh` prints the latest filing date, so say "the 10-Q isn't filed yet (latest in SEC XBRL: 10-Q filed <date>); these numbers are from the press release" and cite it.
+
+## 3. Research (web)
 Use WebSearch to find each item, then WebFetch to read every page you cite. Use the first choice when you can find and read it; otherwise use the fallback.
 
 | What | First choice | Fallback |
 |---|---|---|
 | Call transcript | Investing.com earnings call transcript | Motley Fool transcript; the company's prepared remarks |
-| Reported numbers and guidance | The company's press release (investor-relations site, Business Wire, GlobeNewswire) | The transcript |
+| Guidance, and reported numbers only when `dh financials` doesn't have the quarter yet | The company's press release (investor-relations site, Business Wire, GlobeNewswire) | The transcript |
 | Analyst reactions and price targets | CNBC's "what analysts are saying" roundup | Investing.com, MarketWatch, Yahoo Finance or Reuters coverage of rating and target changes |
 | Options-implied move (only if `dh` had no saved snapshot) | Saxo options brief | Another write-up that states the implied move |
 | Retail mood | Articles that quote Stocktwits or Reddit sentiment (don't fetch either site; both refuse automated requests) | None: write "no retail read" |
@@ -46,6 +54,8 @@ Useful searches: `<Company> earnings call transcript Q<n> <year>`, `<Company> an
 ## Output
 Lead with one sentence of headline facts, without a verdict: the EPS result against consensus as `dh` printed it, the guidance change, and the stock's move. Then:
 
+**Reported numbers**: the latest quarter and the TTM line from `dh financials`, with its citation, or the press-release figures with the note above.
+
 **What <Company> said on the call**: bullets for new products, demand, guidance (next quarter and full year), margins, capital returns (buybacks, dividends), risks management raised (regulation, export limits, supply), leadership, and anything unusual (a delayed filing, a topic that went unaddressed). Quote or cite each figure.
 
 **How the stock is trading**: from `dh reaction`: price and move with the time, the after-hours move, the move against the options-implied move, each session since the report beside peers and the index (with the news behind any big day), and the pre-report context (prior month, 52-week range).
@@ -54,7 +64,7 @@ Lead with one sentence of headline facts, without a verdict: the EPS result agai
 
 **Your position**: the stop and T1 lines `dh` printed for each listing the trader holds. Skip this section if they hold none.
 
-*Sources:* linked list of the pages read, plus "Nasdaq via `dh` for prices". Then "Couldn't read:" with any pages that failed. End with: *Analysis only, not financial advice.*
+*Sources:* linked list of the pages read, plus "Nasdaq via `dh` for prices" and "SEC XBRL via `dh financials`". Then "Couldn't read:" with any pages that failed. End with: *Analysis only, not financial advice.*
 
 Times in the trader's time zone, as `dh` prints them.
 
