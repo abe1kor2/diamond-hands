@@ -1,4 +1,4 @@
-"""Calendar: earnings, ex-dividend dates, key economic releases, NYSE holidays and plan out-by dates.
+"""Calendar: earnings, ex-dividend dates, key economic releases, NYSE and TSX holidays and plan out-by dates.
 
 Pure functions over rows the data layer fetched, so every date traces to a source and can be tested.
 """
@@ -18,7 +18,10 @@ from .timeutil import fmt_day, local
 ET = ZoneInfo("America/New_York")
 DEFAULT_DAYS = 14
 HOLIDAY_SOURCE = "NYSE holiday rules"
+TSX_HOLIDAY_SOURCE = "TSX holiday rules"
+TSX_EARLY_SOURCE = "TSX published calendar"
 DIVIDEND_SOURCE = "Nasdaq dividends"
+YAHOO_DIVIDEND_SOURCE = "Yahoo Finance calendar"
 PLAN_SOURCE = "your plan"
 EARLY_CLOSE = time(13, 0)
 
@@ -54,7 +57,7 @@ class Event:
     kind: str  # market | ex-dividend | out-by | release | earnings
     text: str
     source: str
-    sort_at: datetime  # Eastern; orders events within a day
+    sort_at: datetime  # Eastern; sorts events within a day
     at: datetime | None = None  # exact time, when the source gives one
     ticker: str | None = None
     note: str = ""  # how it touches the trader's plans
@@ -144,7 +147,58 @@ def nyse_early_closes(year: int) -> dict[date, str]:
     return out
 
 
-def market_events(start: date, end: date) -> list[Event]:
+def _monday_if_weekend(d: date) -> date:
+    return d + timedelta(days=(7 - d.weekday()) % 7) if d.weekday() >= 5 else d
+
+
+def _next_weekday(d: date) -> date:
+    while d.weekday() >= 5:
+        d += timedelta(days=1)
+    return d
+
+
+def tsx_holidays(year: int) -> dict[date, str]:
+    """Full-day TSX closures under its standing rules. A holiday on a weekend is observed the next weekday
+    (New Year's Day and Canada Day included); Christmas and Boxing Day take the next two weekdays from Dec 25."""
+    out: dict[date, str] = {}
+
+    def add(d: date, name: str) -> None:
+        obs = _monday_if_weekend(d)
+        out[obs] = name if obs == d else f"{name} (observed)"
+
+    add(date(year, 1, 1), "New Year's Day")
+    out[_nth_weekday(year, 2, 0, 3)] = "Family Day"
+    out[easter(year) - timedelta(days=2)] = "Good Friday"
+    may24 = date(year, 5, 24)
+    out[may24 - timedelta(days=may24.weekday())] = "Victoria Day"  # the Monday before May 25
+    add(date(year, 7, 1), "Canada Day")
+    out[_nth_weekday(year, 8, 0, 1)] = "Civic Holiday"
+    out[_nth_weekday(year, 9, 0, 1)] = "Labour Day"
+    out[_nth_weekday(year, 10, 0, 2)] = "Thanksgiving Day"
+    xmas = _next_weekday(date(year, 12, 25))
+    out[xmas] = "Christmas Day" if xmas.day == 25 else "Christmas Day (observed)"
+    boxing = _next_weekday(max(date(year, 12, 26), xmas + timedelta(days=1)))
+    out[boxing] = "Boxing Day" if boxing.day == 26 else "Boxing Day (observed)"
+    return out
+
+
+# TSX publishes its 1:00 PM closes year by year rather than as a standing rule, so only published years are listed.
+# Source: https://www.tsx.com/en/trading/calendars-and-trading-hours/calendar (read Nov 30 2026).
+TSX_EARLY_CLOSES: dict[date, str] = {
+    date(2026, 12, 24): "Christmas Eve",
+    date(2027, 12, 24): "Christmas Eve",
+}
+TSX_EARLY_CLOSE_YEARS = {d.year for d in TSX_EARLY_CLOSES}
+
+
+def tsx_early_closes(year: int) -> dict[date, str] | None:
+    """Published 1:00 PM ET closes for the year, or None when that year isn't covered."""
+    if year not in TSX_EARLY_CLOSE_YEARS:
+        return None
+    return {d: n for d, n in TSX_EARLY_CLOSES.items() if d.year == year}
+
+
+def market_events(start: date, end: date, tsx: bool = False) -> list[Event]:
     out = []
     for year in range(start.year, end.year + 1):
         for d, name in nyse_holidays(year).items():
@@ -154,7 +208,57 @@ def market_events(start: date, end: date) -> list[Event]:
             if start <= d <= end:
                 at = _et(d, EARLY_CLOSE)
                 out.append(Event(d, "market", f"NYSE closes early, 1:00 PM ET ({name})", HOLIDAY_SOURCE, at, at))
+        if not tsx:
+            continue
+        for d, name in tsx_holidays(year).items():
+            if start <= d <= end:
+                out.append(Event(d, "market", f"TSX closed: {name}", TSX_HOLIDAY_SOURCE, _et(d, time(0, 0))))
+        for d, name in (tsx_early_closes(year) or {}).items():
+            if start <= d <= end:
+                at = _et(d, EARLY_CLOSE)
+                out.append(Event(d, "market", f"TSX closes early, 1:00 PM ET ({name})", TSX_EARLY_SOURCE, at, at))
     return out
+
+
+def tsx_early_close_gap(start: date, end: date) -> str | None:
+    missing = [y for y in range(start.year, end.year + 1) if y not in TSX_EARLY_CLOSE_YEARS]
+    if not missing:
+        return None
+    return f"TSX early closes: not covered for {', '.join(map(str, missing))} (TSX publishes them year by year)."
+
+
+# ---------------------------------------------------------------- market open / closed
+
+MARKETS = ("NYSE", "TSX")
+REGULAR_OPEN, REGULAR_CLOSE = time(9, 30), time(16, 0)
+
+
+def market_status(market: str, at: datetime) -> tuple[bool, str]:
+    """(open now, the reason in words). Hours are Eastern: 9:30 AM to 4:00 PM, 1:00 PM on early-close days."""
+    market = market.upper()
+    et = at.astimezone(ET)
+    d, t = et.date(), et.time()
+    when = f"{long_day(d)} {et.strftime('%-I:%M %p')} ET"
+    if d.weekday() >= 5:
+        return False, f"{market} closed: weekend ({when})"
+    hol = (nyse_holidays if market == "NYSE" else tsx_holidays)(d.year).get(d)
+    if hol:
+        return False, f"{market} closed: {hol} ({when})"
+    if market == "NYSE":
+        early = nyse_early_closes(d.year).get(d)
+        note = ""
+    else:
+        published = tsx_early_closes(d.year)
+        early = (published or {}).get(d)
+        note = "" if published is not None else f"; TSX early closes not covered for {d.year}"
+    close = EARLY_CLOSE if early else REGULAR_CLOSE
+    close_txt = close.strftime("%-I:%M %p") + " ET"
+    if t < REGULAR_OPEN:
+        return False, f"{market} closed: opens 9:30 AM ET ({when}{note})"
+    if t >= close:
+        why = f"closed early at {close_txt} ({early})" if early else f"closed at {close_txt}"
+        return False, f"{market} closed: {why} ({when}{note})"
+    return True, f"{market} open until {close_txt}" + (f" ({early})" if early else "") + f" ({when}{note})"
 
 
 # ---------------------------------------------------------------- economic releases
@@ -231,32 +335,38 @@ def relation(day: date, plans: list[Plan], watchlist: bool) -> str:
 
 
 def earnings_events(
-    ticker: str, dates: list[date], timing: str | None, source: str, expected: bool, start: date, plans: list[Plan], watchlist: bool
+    ticker: str, dates: list[date], timing: str | None, source: str, expected: bool, start: date, plans: list[Plan], watchlist: bool,
+    via: str | None = None,
 ) -> list[Event]:
-    """The next earnings report on or after `start`. Two dates from the source mean an estimated range."""
+    """The next earnings report on or after `start`. Two dates from the source mean an estimated range.
+    `via` names the underlying listing when the ticker is an alias (a CDR reports through its US parent)."""
     upcoming = sorted(d for d in dates if d >= start)
     if not upcoming:
         return []
     day = upcoming[0]
+    name = ticker + (f" (via {via})" if via else "")
     if len(upcoming) > 1:
-        text = f"{ticker} earnings expected between {fmt_day(day)} and {fmt_day(upcoming[-1])}"
+        text = f"{name} earnings expected between {fmt_day(day)} and {fmt_day(upcoming[-1])}"
     else:
-        text = f"{ticker} earnings, {TIMING_TEXT[timing]}" + (" (expected date)" if expected else "")
+        text = f"{name} earnings, {TIMING_TEXT[timing]}" + (" (expected date)" if expected else "")
     sort_t = {"before-open": time(9, 29), "after-close": time(16, 1)}.get(timing, time(23, 59))
     return [Event(day, "earnings", text, source, _et(day, sort_t), None, ticker, relation(day, plans, watchlist))]
 
 
-def dividend_events(ticker: str, dividends: list[Dividend], start: date, plans: list[Plan], watchlist: bool) -> list[Event]:
+def dividend_events(
+    ticker: str, dividends: list[Dividend], start: date, plans: list[Plan], watchlist: bool, via: str | None = None, source: str = DIVIDEND_SOURCE
+) -> list[Event]:
+    """Declared dividends with an ex-date on or after `start`. Nothing is projected."""
     out = []
     for d in dividends:
         if d.ex_date < start:
             continue
-        text = f"{ticker} ex-dividend"
+        text = f"{ticker}" + (f" (via {via})" if via else "") + " ex-dividend"
         if d.amount is not None:
             text += f", ${d.amount:.2f}" + ("" if d.kind.lower() in ("", "cash") else f" {d.kind.lower()}")
         if d.pay_date:
             text += f", paid {fmt_day(d.pay_date)}"
-        out.append(Event(d.ex_date, "ex-dividend", text, DIVIDEND_SOURCE, _et(d.ex_date, time(0, 1)), None, ticker, relation(d.ex_date, plans, watchlist)))
+        out.append(Event(d.ex_date, "ex-dividend", text, source, _et(d.ex_date, time(0, 1)), None, ticker, relation(d.ex_date, plans, watchlist)))
     return out
 
 

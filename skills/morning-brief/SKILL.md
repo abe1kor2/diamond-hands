@@ -10,7 +10,7 @@ Combine, short and facts-only:
 2. Holdings vs levels: `uv run dh watch` (`level-watch`). Pre-market prices: `uv run dh holdings`, then `uv run dh quote TICKER` for the pre-market line on each holding.
 3. Overnight material news (`news-watch`: not built yet).
 4. Sentiment snapshot for holdings and the market (`sentiment`: not built yet).
-5. Today's and tomorrow's events: `uv run dh calendar --days 2`. Lead with anything inside a hold or past its out-by date.
+5. Today's and tomorrow's events: `uv run dh calendar --days 2`. Lead with anything inside a hold or past its out-by date. On a holiday, say which market is closed.
 6. Any plan with a level, out-by date, or earnings today.
 7. Earnings: for a holding or watchlist name reporting after today's close or before tomorrow's open, run `uv run dh expected-move TICKER` so the options-implied move is saved for the recap. For one that reported since yesterday's close, run `earnings-recap`.
 

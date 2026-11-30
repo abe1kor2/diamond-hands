@@ -17,11 +17,20 @@ CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
 CRUMB_URL = "https://query1.finance.yahoo.com/v1/test/getcrumb"
 SUMMARY_URL = "https://query2.finance.yahoo.com/v10/finance/quoteSummary/{symbol}"
 DAILY_INTERVALS = {"1d", "5d", "1wk", "1mo", "3mo"}
+EXCHANGE_SUFFIXES = (".TO", ".V", ".NE", ".CN")
+
+
+def yahoo_symbol(symbol: str) -> str:
+    """Yahoo writes class shares with a dash: BRK.B -> BRK-B, BBD.B.TO -> BBD-B.TO."""
+    s = symbol.upper()
+    suffix = next((x for x in EXCHANGE_SUFFIXES if s.endswith(x)), "")
+    base = s[: len(s) - len(suffix)] if suffix else s
+    return base.replace(".", "-") + suffix
 
 
 def fetch_chart(symbol: str, range_: str = "2y", interval: str = "1d", prepost: bool = False) -> Series:
     r = get(
-        CHART_URL.format(symbol=quote(symbol)),
+        CHART_URL.format(symbol=quote(yahoo_symbol(symbol))),
         SOURCE,
         params={"range": range_, "interval": interval, "includePrePost": str(prepost).lower(), "events": "div,splits"},
     )
@@ -141,6 +150,7 @@ class Calendar:
     ex_dividend: date | None
     source: str
     fetched_at: datetime
+    dividend_date: date | None = None  # payment date, when Yahoo lists one
 
 
 _crumb: str | None = None
@@ -159,7 +169,7 @@ def _get_crumb() -> str:
 
 
 def fetch_calendar(symbol: str) -> Calendar:
-    r = get(SUMMARY_URL.format(symbol=quote(symbol)), CAL_SOURCE, params={"modules": "calendarEvents", "crumb": _get_crumb()})
+    r = get(SUMMARY_URL.format(symbol=quote(yahoo_symbol(symbol))), CAL_SOURCE, params={"modules": "calendarEvents", "crumb": _get_crumb()})
     try:
         result = ((r.json().get("quoteSummary") or {}).get("result") or [None])[0]
     except ValueError as e:
@@ -177,7 +187,9 @@ def fetch_calendar(symbol: str) -> Calendar:
     )
     exd = ce.get("exDividendDate")
     ex_div = from_unix(exd["raw"]).astimezone(ny).date() if isinstance(exd, dict) and exd.get("raw") else None
-    return Calendar(symbol.upper(), earnings, ex_div, CAL_SOURCE, now_utc())
+    pay = ce.get("dividendDate")
+    pay_day = from_unix(pay["raw"]).astimezone(ny).date() if isinstance(pay, dict) and pay.get("raw") else None
+    return Calendar(symbol.upper(), earnings, ex_div, CAL_SOURCE, now_utc(), pay_day)
 
 
 def reset() -> None:

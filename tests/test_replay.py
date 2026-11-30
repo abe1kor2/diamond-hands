@@ -28,6 +28,21 @@ def test_pin_now_drives_now_utc():
     assert timeutil.pinned() is None
 
 
+def test_now_flag_and_env_pin_app_today(tmp_path, monkeypatch, capsys):
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text("timezone: America/St_Johns\n")
+    assert main(["--config", str(cfg), "--now", "2026-11-26T12:00-03:30", "market-open", "--market", "TSX"]) == 0
+    assert "Thu Nov 26 10:30 AM ET" in capsys.readouterr().out
+    monkeypatch.setenv("DH_NOW", "2026-11-28T12:00-05:00")
+    assert main(["--config", str(cfg), "market-open", "--market", "NYSE"]) == 1
+    assert "weekend" in capsys.readouterr().out
+
+
+def test_bad_now_is_an_error(tmp_path, capsys):
+    assert main(["--now", "noon", "market-open"]) == 2
+    assert "ISO datetime" in capsys.readouterr().err
+
+
 # ---------------------------------------------------------------- record and replay
 
 
@@ -138,6 +153,8 @@ def test_replay_close_check_dry_run(home, capsys):
     assert out.startswith("After-close check, Nov 27 5:35 PM NST")
     assert "Analytics run on 5 symbol(s)" in out
     assert "[DIS] Closed 125.60, above the prior 20-day high 123.37 on 1.6x 20-day volume." in out
+    assert "Tomorrow (same as `dh calendar --days 2`):" in out
+    assert "NYSE closes early, 1:00 PM ET (day after Thanksgiving)" in out
     assert not (home.parent / "logs" / "alerts.log").exists()  # dry run: nothing marked as sent
 
 

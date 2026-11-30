@@ -20,6 +20,11 @@ base_currency: USD                  # USD or CAD (CAD converts at the Bank of Ca
 # "% of equity", size check and risk check; without it those checks show "?".
 # account_equity: 50000             # example
 
+# CDRs and other second listings: earnings, dividends, news and filings come from the
+# underlying (labelled "via NVDA"); prices stay the listing's own.
+aliases: {}
+# aliases: {NVDA.NE: NVDA, MCD.NE: MCD}   # example
+
 core_holdings: []                   # long-term funds, never traded; fund-level news only. Example: [VTI, VXUS]
 
 watchlist: []                       # example: [AMD, AVGO, MRVL, ARM, TSM, QCOM, INTC, MU]

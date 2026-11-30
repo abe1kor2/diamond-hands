@@ -36,7 +36,8 @@ To look at a past day exactly as it was, put `--now 2026-11-27T16:05-05:00` (and
 | `dh close-check` | Close-based stops, analytics flags, trailing proposals, price cross-check, paper scorecard |
 | `dh paper buy\|sell\|cancel\|process\|scorecard\|ledger` | Paper book |
 | `dh fx` | Bank of Canada USD/CAD |
-| `dh calendar [TICKER ...] [--days N] [--json]` | Earnings, ex-dividend dates, key economic releases, NYSE holidays and out-by dates, flagged when inside a hold |
+| `dh calendar [TICKER ...] [--days N] [--json]` | Earnings, ex-dividend dates, key economic releases, NYSE and TSX holidays and out-by dates, flagged when inside a hold |
+| `dh market-open [--market NYSE\|TSX] [--quiet]` | Exit 0 when the market is open now, 1 when closed, with the reason |
 | `dh expected-move TICKER` | Options-implied move before an earnings report; saves a snapshot |
 | `dh reaction TICKER --peers A,B [--index QQQ] [--timing after-close\|before-open]` | Price reaction around the latest earnings report vs peers, the index and the saved implied move |
 
@@ -58,7 +59,7 @@ None needed. Without a `config.yaml`, `dh` uses built-in defaults: the trading r
 | a new trade idea, a plan, sizing | `trade-plan` |
 | "I bought / I sold …" | `trade-log` |
 | how a setup has worked before, odds | `setup-odds` |
-| earnings dates, Fed/BoC, CPI, what's coming up | `calendar` |
+| earnings dates, Fed/BoC, CPI, holidays, what's coming up, is the market open | `calendar` |
 | the virtual account | `paper-book` |
 | morning / after-close / weekly summaries | `morning-brief`, `after-close`, `weekly-review` |
 | a full picture of one ticker | `ticker-deep-dive` (calls several of the above) |

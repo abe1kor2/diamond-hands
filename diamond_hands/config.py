@@ -91,6 +91,7 @@ class Config:
     us_index: str = "SPY"
     ca_index: str = "XIU.TO"
     sector_index: dict[str, str] = field(default_factory=dict)
+    aliases: dict[str, str] = field(default_factory=dict)  # CDR -> US underlying, e.g. NVDA.NE -> NVDA
     root: Path = ROOT
     from_file: bool = False
 
@@ -104,6 +105,11 @@ class Config:
 
     def index_for(self, ticker: str) -> str:
         return self.ca_index if is_canadian(ticker) else self.us_index
+
+    def underlying(self, ticker: str) -> str:
+        """The listing that reports earnings, dividends and filings (the alias target, else the ticker)."""
+        t = ticker.upper()
+        return self.aliases.get(t, t)
 
 
 def _pair(value: Any, name: str) -> tuple[float, float]:
@@ -223,6 +229,7 @@ def load_config(path: Path | str | None = None) -> Config:
         us_index=str(bm.get("us_index") or "SPY"),
         ca_index=str(bm.get("ca_index") or "XIU.TO"),
         sector_index={str(k).upper(): str(v) for k, v in (bm.get("sector") or {}).items()},
+        aliases={str(k).upper(): str(v).upper() for k, v in (raw.get("aliases") or {}).items()},
         root=path.resolve().parent,
         from_file=path.exists(),
     )
