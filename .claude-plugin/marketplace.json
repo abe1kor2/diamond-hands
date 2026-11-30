@@ -1,0 +1,14 @@
+{
+  "name": "diamond-hands",
+  "owner": {
+    "name": "Abe Kor"
+  },
+  "plugins": [
+    {
+      "name": "diamond-hands",
+      "source": "./",
+      "description": "A facts-first swing-trading partner: plans, stops, risk cards, news and filings, calendar, analytics, setup odds and a daily scanner. Never places orders.",
+      "version": "0.1.0"
+    }
+  ]
+}

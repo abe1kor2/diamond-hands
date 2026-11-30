@@ -1,6 +1,12 @@
 {
   "name": "diamond-hands",
   "version": "0.1.0",
-  "description": "A facts-first swing-trading partner: plans, stops, news, crowd sentiment, and volume/candle analytics, running around the clock. Reports what matched a rule; the trader makes every call.",
-  "license": "MIT"
+  "description": "A facts-first swing-trading partner: plans, stops, risk cards, news and filings, calendar, volume/candle analytics, setup odds and a daily scanner. Reports what matched a rule; the trader makes every call. Never places orders.",
+  "author": {
+    "name": "Abe Kor"
+  },
+  "homepage": "https://github.com/abe1kor2/diamond-hands",
+  "repository": "https://github.com/abe1kor2/diamond-hands",
+  "license": "MIT",
+  "keywords": ["swing-trading", "trading-journal", "risk-management", "stocks", "tsx", "canada", "tfsa", "paper-trading", "sec-filings"]
 }
