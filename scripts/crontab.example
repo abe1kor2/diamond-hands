@@ -4,6 +4,7 @@
 #      (cron doesn't expand $HOME or ~ in these assignments).
 #   2. Let scheduled runs call the CLI without prompting: add "Bash(uv run dh:*)" to
 #      permissions.allow in .claude/settings.local.json.
+#   3. For `dh news` filings, set sec_user_agent in config.yaml.
 # Times below are US Eastern (market time). The after-close job runs at 6 PM so the
 # official close has been published.
 # Market-hours jobs start with `dh market-open --quiet &&`, so they skip weekends, NYSE/TSX
@@ -14,12 +15,13 @@ DH=/path/to/diamond-hands
 
 0 8 * * 1-5      cd $DH && claude --plugin-dir . -p "/diamond-hands:brief"   >> logs/brief.log 2>&1
 30 10-15 * * 1-5 cd $DH && uv run dh market-open --quiet && claude --plugin-dir . -p "/diamond-hands:levels scheduled run: stay quiet if nothing matched" >> logs/hourly.log 2>&1
+45 10-15 * * 1-5 cd $DH && uv run dh market-open --quiet && claude --plugin-dir . -p "/diamond-hands:news scheduled run: run dh news --quiet; stay quiet if nothing new" >> logs/news.log 2>&1
 0 18 * * 1-5     cd $DH && claude --plugin-dir . -p "/diamond-hands:close"   >> logs/close.log 2>&1
 0 10 * * 6       cd $DH && claude --plugin-dir . -p "/diamond-hands:week"    >> logs/week.log 2>&1
 
-# Enable once news-watch and sentiment are built:
-# 30 10-15 * * 1-5 cd $DH && claude --plugin-dir . -p "/diamond-hands:news scheduled run: stay quiet if nothing matched" >> logs/news.log 2>&1
+# Enable once sentiment is built:
 # 0 */3 * * *      cd $DH && claude --plugin-dir . -p "/diamond-hands:sentiment scheduled sweep: alert only on a shift or spike" >> logs/sentiment.log 2>&1
 
 # Cheaper alternatives (no Claude call, same alerts and items):
 # 30 10-15 * * 1-5 cd $DH && uv run dh market-open --quiet && uv run dh watch --quiet >> logs/hourly.log 2>&1
+# 45 10-15 * * 1-5 cd $DH && uv run dh market-open --quiet && uv run dh news --quiet >> logs/news.log 2>&1

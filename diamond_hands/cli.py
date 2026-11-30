@@ -13,6 +13,7 @@ from pathlib import Path
 from . import DISCLAIMER, __version__
 from . import earnings as earn
 from . import events as ev
+from . import news as nw
 from .alerts import Alert, Dispatcher
 from .analytics import Analytics, compute as compute_analytics, ext_hours_summary
 from .config import Config, ConfigError, infer_currency, is_canadian, load_config
@@ -1178,6 +1179,39 @@ def cmd_fx(app: App, args) -> int:
     return 0
 
 
+def _news_tickers(app: App) -> list[str]:
+    held = [t for (_, t), pos in app.plans.positions("real").items() if pos["shares"] > 0]
+    plans = [p.ticker for p in app.plans.active("real")]
+    return list(dict.fromkeys(held + plans + app.cfg.watchlist + app.cfg.core_holdings))
+
+
+def cmd_news(app: App, args) -> int:
+    now = now_utc()
+    tickers = [t.upper() for t in args.tickers] or _news_tickers(app)
+    if not tickers:
+        return fail("No tickers given, and there are no holdings, plans or watchlist names. Try: dh news NVDA")
+    news, notes = nw.gather(app, tickers, args.hours, now)
+    seen = app.store.load_json(nw.SEEN, {})
+    nw.mark_new(news, seen, now)
+    if not (args.dry_run or read_only()):
+        added = nw.remember(news, seen, now)
+        if added:
+            app.store.save_json(nw.SEEN, {**seen, **added})
+    elif read_only():
+        notes.append(f"Seen items not recorded: read-only run ({read_only()}).")
+    if args.json:
+        print(json.dumps({
+            "hours": args.hours,
+            "tickers": [{"ticker": tn.ticker, "via": tn.data_symbol if tn.data_symbol != tn.ticker else None, "move": tn.move, "moving": tn.moving,
+                         "plan": tn.plan, "notes": tn.notes, "items": [i.to_dict(app.cfg.timezone) for i in tn.items if i.new or args.all]} for tn in news],
+            "notes": notes,
+        }, indent=2))
+        return 0
+    for line in nw.render(news, notes, args.hours, now, app.cfg.timezone, args.all, args.quiet, app.cfg.alerts.news_move_pct):
+        print(line)
+    return 0
+
+
 # ---- parser ----------------------------------------------------------------
 
 
@@ -1365,6 +1399,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--market", type=str.upper, choices=ev.MARKETS, help="NYSE or TSX (default: any market in config `markets`)")
     s.add_argument("--quiet", action="store_true", help="print nothing; use the exit code")
     s.set_defaults(func=cmd_market_open)
+
+    s = sub.add_parser("news", help="SEC filings and headlines for holdings, plans and the watchlist; new items only")
+    s.add_argument("tickers", nargs="*", help="default: holdings, active plans, watchlist and core holdings")
+    s.add_argument("--hours", type=float, default=48, help="look back this many hours (default 48)")
+    s.add_argument("--all", action="store_true", help="include items already shown")
+    s.add_argument("--quiet", action="store_true", help="print only new items; nothing when there are none")
+    s.add_argument("--json", action="store_true")
+    s.add_argument("--dry-run", action="store_true", help="don't record items as seen")
+    s.set_defaults(func=cmd_news)
 
     return p
 

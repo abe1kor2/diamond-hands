@@ -5,20 +5,28 @@ description: Check news and regulatory filings for holdings and watchlist names.
 
 # News watch
 
-**Status: not built yet.** Reply "news-watch: not built yet" and stop. The spec below describes the planned `dh` module.
+Run:
+```
+uv run dh news [TICKER ...] [--hours 48] [--all] [--quiet] [--json] [--dry-run]
+```
+- No tickers: every holding, active plan, watchlist name and core holding.
+- `--quiet` (scheduled runs) prints only new items, and nothing at all when there are none. `--all` also shows items already shown. `--dry-run` doesn't record what was shown.
 
 ## Sources
-Company press releases, SEC EDGAR (8-K, Form 4, 10-Q), SEDAR+ for Canadian issuers, Reuters, AP, CNBC, Bloomberg headlines, Google News RSS per ticker. Core ETFs: fund-level news only.
+- **SEC EDGAR** filings (needs `sec_user_agent` in config.yaml; without it `dh` prints "SEC: not checked"): 8-Ks, with items 1.01, 1.03, 2.01, 2.02, 2.05, 2.06, 3.01, 4.01, 4.02, 5.01, 5.02 and 8.01 named; 6-K and 40-F for cross-listed Canadian issuers; Form 4 insider filings as a count with a link.
+- **Yahoo Finance headlines** per ticker, and any company newsroom feed listed under `news_feeds:` in config.yaml.
+- Canadian-only issuers (no SEC filings) get headlines only, with "SEDAR+ filings: not covered".
+- CDRs (`aliases:`) get their underlying's filings and headlines, labelled "via NVDA". Core holdings get fund-level headlines only.
 
-## Material
-Leadership changes, guidance changes, earnings, M&A, major lawsuits or regulatory actions, export restrictions, major-bank rating changes, large insider sales, offerings, buybacks.
+## What each item carries
+- Time in the trader's zone, the headline or filing, tags, source and link.
+- Tags come from fixed keyword and 8-K item rules: leadership · earnings · deal · legal · regulatory · analyst · insider · offering/buyback · other. They're labels, not a reading of the story.
+- "follow-up to …" when the item shares at least half its title words with one shown in the last 7 days, or is an amended filing.
+- Per ticker: the change vs the prior close, marked **MOVING** at ±`alerts.news_move_pct` (default 3%), and the active plan's stop distance, earnings inside the hold and out-by date.
+- Shown items are remembered in `state/news_seen.json` (entries are only added).
 
-## Method
-1. Pull items since the last run.
-2. Drop anything already in `state/news_seen.json`; mark follow-ups to stories already sent as follow-ups.
-3. Tag: leadership · earnings · deal · legal · regulatory · analyst · insider.
-4. Attach the price move since the headline.
-5. Add every reviewed item to `news_seen.json`.
-
-## Output
-One alert per material item: what happened, who reported it, whether it's confirmed, price reaction, and how it touches the trader's plan (stop distance, earnings inside the hold). Scheduled runs with nothing material send nothing.
+## How to relay
+- Headlines are leads, not facts: open the link before stating what happened, and say who reported it. A filing beats a headline.
+- Never summarize a story you couldn't read; say so.
+- Lead with filings and anything MOVING. Report what was published and how the price moved; never what it means for the stock.
+- Scheduled runs with nothing new send nothing.

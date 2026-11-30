@@ -39,6 +39,7 @@ To look at a past day exactly as it was, put `--now 2026-11-27T16:05-05:00` (and
 | `dh fx` | Bank of Canada USD/CAD |
 | `dh calendar [TICKER ...] [--days N] [--json]` | Earnings, ex-dividend dates, key economic releases, NYSE and TSX holidays and out-by dates, flagged when inside a hold |
 | `dh market-open [--market NYSE\|TSX] [--quiet]` | Exit 0 when the market is open now, 1 when closed, with the reason |
+| `dh news [TICKER ...] [--hours 48] [--all] [--quiet]` | New SEC filings and headlines, tagged, with the price move and the plan |
 | `dh expected-move TICKER` | Options-implied move before an earnings report; saves a snapshot |
 | `dh reaction TICKER --peers A,B [--index QQQ] [--timing after-close\|before-open]` | Price reaction around the latest earnings report vs peers, the index and the saved implied move |
 
@@ -46,6 +47,7 @@ To look at a past day exactly as it was, put `--now 2026-11-27T16:05-05:00` (and
 None needed. Without a `config.yaml`, `dh` uses built-in defaults: the trading rules in `config.example.yaml`, US markets, USD, SPY as the benchmark, and the computer's time zone. A `config.yaml` at the repo root only overrides those (watchlist, account equity, base currency, thresholds).
 - `state/` is created on first use. `state/holdings.yaml` is generated from the trade log; never edit it, record changes with `dh trade`.
 - Prices come from Nasdaq for US stocks and ETFs, with Yahoo Finance as the fallback (and the only source for TSX tickers). Neither needs a key.
+- `dh news` and `dh financials` read SEC EDGAR, which asks for `sec_user_agent` in `config.yaml`. Without it, `dh` says SEC wasn't checked.
 - `earnings-recap` uses Claude Code's WebSearch and WebFetch tools. Scheduled (`claude -p`) runs need both allowed in settings.
 
 ## Routing
@@ -83,5 +85,5 @@ Use: "matched your rule," "closed below," "touched," "is X% from," "volume was,"
 Avoid: "you should," "I recommend," "don't buy," "good entry," "looks weak," "bullish setup" (as a call), "guaranteed," "safe."
 
 ## Build status
-**Built:** holdings, earnings-recap, calendar, trade-log, trade-plan, level-watch, analytics, paper-book, after-close.
-**Not built yet:** news-watch, sentiment and market mood, setup-odds. When a request needs one of these, say "<sub-skill>: not built yet" and carry on with the rest. Don't fill in with web searches or estimates. (`earnings-recap` is the one sub-skill that reads the web, by design, under its own reading rules.)
+**Built:** holdings, earnings-recap, calendar, news-watch, trade-log, trade-plan, level-watch, analytics, paper-book, after-close.
+**Not built yet:** sentiment and market mood, setup-odds. When a request needs one of these, say "<sub-skill>: not built yet" and carry on with the rest. Don't fill in with web searches or estimates. (`earnings-recap` is the one sub-skill that reads the web, by design, under its own reading rules.)

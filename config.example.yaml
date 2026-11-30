@@ -32,6 +32,15 @@ accounts: {}
 aliases: {}
 # aliases: {NVDA.NE: NVDA, MCD.NE: MCD}   # example
 
+# SEC EDGAR asks every client to identify itself. Needed for `dh news` filings and
+# `dh financials`; without it they print "SEC: not checked".
+# sec_user_agent: "Your Name you@example.com"   # example
+
+# Company newsroom RSS feeds, read by `dh news` next to the Yahoo Finance headlines.
+news_feeds: {}
+# news_feeds:                       # example
+#   NVDA: [https://nvidianews.nvidia.com/releases.xml]
+
 core_holdings: []                   # long-term funds, never traded; fund-level news only. Example: [VTI, VXUS]
 
 watchlist: []                       # example: [AMD, AVGO, MRVL, ARM, TSM, QCOM, INTC, MU]
@@ -80,3 +89,4 @@ alerts:
   relative_volume_flag: 1.5         # x the 20-day average
   big_candle_body_pct: 3.0
   sentiment_shift_flag: 20          # point swing in bull-bear score (sentiment module, planned)
+  news_move_pct: 3                  # `dh news` marks MOVING at this % vs the prior close

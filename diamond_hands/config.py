@@ -76,6 +76,7 @@ class AlertCfg:
     relative_volume_flag: float = 1.5
     big_candle_body_pct: float = 3.0
     sentiment_shift_flag: float = 20
+    news_move_pct: float = 3.0  # MOVING flag on news: change vs prior close
 
 
 @dataclass
@@ -103,6 +104,8 @@ class Config:
     sector_index: dict[str, str] = field(default_factory=dict)
     aliases: dict[str, str] = field(default_factory=dict)  # CDR -> US underlying, e.g. NVDA.NE -> NVDA
     accounts: dict[str, AccountCfg] = field(default_factory=dict)
+    sec_user_agent: str | None = None
+    news_feeds: dict[str, list[str]] = field(default_factory=dict)
     root: Path = ROOT
     from_file: bool = False
 
@@ -277,6 +280,8 @@ def load_config(path: Path | str | None = None) -> Config:
         sector_index={str(k).upper(): str(v) for k, v in (bm.get("sector") or {}).items()},
         aliases={str(k).upper(): str(v).upper() for k, v in (raw.get("aliases") or {}).items()},
         accounts=_accounts(raw.get("accounts")),
+        sec_user_agent=str(raw["sec_user_agent"]).strip() if raw.get("sec_user_agent") else None,
+        news_feeds={str(k).upper(): [str(u) for u in (v if isinstance(v, list) else [v])] for k, v in (raw.get("news_feeds") or {}).items()},
         root=path.resolve().parent,
         from_file=path.exists(),
     )
