@@ -5,11 +5,20 @@ description: Replay a setup on a ticker's own history to show how often it reach
 
 # Setup odds
 
-**Status: not built yet.** Reply "setup-odds: not built yet" and stop. The spec below describes the planned `dh` module.
+Run:
+```
+uv run dh odds TICKER (--close-above X | --rule breakout20 | --rule reclaim20 | --rule oversold-bounce) [--stop-pct 8 | --stop-atr 2] [--t1-pct 10] [--hold-weeks 6] [--years 3] [--json]
+```
+Pick the trigger from the trader's question or plan: a level ("first close above 360") or a named rule:
+- `breakout20`: a close above the prior 20-day closing high on at least `alerts.relative_volume_flag`× 20-day volume.
+- `reclaim20`: a close back above a rising 20-day MA.
+- `oversold-bounce`: RSI(14) under 30 within the last 5 sessions, then a close above the prior day's high.
 
-1. Define the setup precisely (entry trigger, stop, T1, max hold) from the plan or the question.
-2. Scan 1–2 years of daily bars for the same trigger.
-3. For each instance: did it hit T1 or the stop first, and after how many days? Did it time out?
-4. Report: count, hit rate, median days, worst drawdown. Label any sample under 15 as small.
+How each instance is played, on daily bars only:
+- Entry on the trigger day's close. The stop exits only on a **close** below it; an intraday low under the stop doesn't count.
+- When a day's high reaches T1, `rules.t1_sell_fraction` is sold at T1, the stop moves to breakeven, then trails under higher swing lows (the same rule as the live trailing proposals).
+- Time out at the hold length, at that day's close. Trades never overlap; a trade still open at the end of the data isn't counted.
 
-Example (example numbers only): "11 similar setups since Nov 2024: 6 hit T1 first (55%), 4 stopped, 1 timed out; median 9 days." Past results are a description, not a forecast.
+It reports the number of instances, % reaching T1 first, % stopped before T1, % timed out, median sessions held, average/best/worst R, the worst drawdown (lowest low vs entry), and each trade. Under 15 instances it says **small sample**.
+
+Relay it as printed, including the sample size and the closing line: "Past results describe history; they are not a forecast." Never turn it into odds for the next trade or a recommendation.

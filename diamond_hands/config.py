@@ -87,6 +87,17 @@ class AccountCfg:
 
 
 @dataclass
+class ScanCfg:
+    flag_pole_pct: float = 10.0  # bull flag: rise of at least this %
+    flag_pole_max_sessions: int = 15  # ...over at most this many sessions
+    flag_min_sessions: int = 5  # then a range lasting this many sessions
+    flag_max_sessions: int = 10
+    flag_range_atr: float = 1.5  # whose high-low span is at most this many ATR(14)
+    throttle_seconds: float = 0.25  # pause between price requests
+    universe_max_age_days: int = 7
+
+
+@dataclass
 class Config:
     timezone: str
     markets: list[str]
@@ -106,6 +117,7 @@ class Config:
     accounts: dict[str, AccountCfg] = field(default_factory=dict)
     sec_user_agent: str | None = None
     news_feeds: dict[str, list[str]] = field(default_factory=dict)
+    scan: ScanCfg = field(default_factory=ScanCfg)
     root: Path = ROOT
     from_file: bool = False
 
@@ -232,6 +244,14 @@ def _accounts(raw: Any) -> dict[str, AccountCfg]:
     return out
 
 
+def _scan(raw: Any) -> ScanCfg:
+    sc = ScanCfg()
+    for f in fields(ScanCfg):
+        if raw and f.name in raw:
+            setattr(sc, f.name, type(getattr(sc, f.name))(raw[f.name]))
+    return sc
+
+
 def load_config(path: Path | str | None = None) -> Config:
     """Load config.yaml. An explicit path must exist; the default one is optional."""
     explicit = path is not None
@@ -282,6 +302,7 @@ def load_config(path: Path | str | None = None) -> Config:
         accounts=_accounts(raw.get("accounts")),
         sec_user_agent=str(raw["sec_user_agent"]).strip() if raw.get("sec_user_agent") else None,
         news_feeds={str(k).upper(): [str(u) for u in (v if isinstance(v, list) else [v])] for k, v in (raw.get("news_feeds") or {}).items()},
+        scan=_scan(raw.get("scan") or {}),
         root=path.resolve().parent,
         from_file=path.exists(),
     )

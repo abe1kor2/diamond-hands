@@ -15,6 +15,8 @@ from . import earnings as earn
 from . import events as ev
 from . import financials as fin
 from . import news as nw
+from . import odds as od
+from . import setups as su
 from .alerts import Alert, Dispatcher
 from .analytics import Analytics, compute as compute_analytics, ext_hours_summary
 from .config import Config, ConfigError, infer_currency, is_canadian, load_config
@@ -106,6 +108,17 @@ class App:
             return (cal.earnings or None), (cal.source if cal.earnings else f"{cal.source}: no upcoming earnings date")
 
         return self._first(("earnings", s), s, lambda: nasdaq.fetch_earnings(s), from_yahoo)
+
+    def daily_years(self, symbol: str, years: int) -> Series:
+        """Daily bars covering `years` years (Yahoo's ranges come in 1y/2y/5y/10y steps; extra bars are trimmed)."""
+        if years <= 2:
+            return self.daily(symbol)
+        s = symbol.upper()
+        yr = "5y" if years <= 5 else "10y"
+        series = self._first(("daily", s, years), s, lambda: nasdaq.fetch_daily(s, years=years), lambda: yahoo.fetch_chart(s, yr, "1d"))
+        cutoff = local(now_utc(), series.exchange_tz).date() - timedelta(days=365 * years + 7)
+        series.bars = [b for b in series.bars if b.day >= cutoff]
+        return series
 
     def series(self, symbol: str, range_: str = "2y", interval: str = "1d", prepost: bool = False) -> Series:
         """Adapter for the paper book: daily bars, or the latest intraday prices."""
@@ -1241,6 +1254,51 @@ def cmd_financials(app: App, args) -> int:
     return 0
 
 
+def cmd_odds(app: App, args) -> int:
+    t = args.ticker.upper()
+    rules, sc_cfg = app.cfg.rules, app.cfg.scan
+    if args.close_above is not None:
+        level = args.close_above
+        trig = lambda p, i: su.close_above(p, i, level) is not None  # noqa: E731
+        rule_text = f"first close above {level:.2f}"
+    else:
+        name = args.rule
+        trig = lambda p, i: su.match(name, p, i, app.cfg.alerts.relative_volume_flag, sc_cfg) is not None  # noqa: E731
+        rule_text = {"breakout20": f"close above the prior 20-day closing high on ≥{app.cfg.alerts.relative_volume_flag:g}x 20-day volume",
+                     "reclaim20": "close back above a rising 20-day MA",
+                     "oversold-bounce": "RSI(14) under 30 within 5 sessions, then a close above the prior day's high"}[name]
+    if args.stop_atr is not None:
+        mult = args.stop_atr
+        stop_at = lambda p, i, entry: entry - mult * p.atr[i] if p.atr[i] else None  # noqa: E731
+        stop_text = f"stop {mult:g}x ATR(14) under entry"
+    else:
+        pct_ = args.stop_pct
+        stop_at = lambda p, i, entry: entry * (1 - pct_ / 100)  # noqa: E731
+        stop_text = f"stop {pct_:g}% under entry"
+    t1_pct = args.t1_pct if args.t1_pct is not None else rules.target_1_pct[0]
+    frac = "half" if abs(rules.t1_sell_fraction - 0.5) < 1e-9 else f"{rules.t1_sell_fraction:.0%}"
+    setup_text = (
+        f"Entry on the trigger day's close · {stop_text}, exits only on a close below · T1 +{t1_pct:g}%: sell {frac}, stop to breakeven, "
+        f"then trail under higher swing lows · time out after {args.hold_weeks:g} weeks at that day's close · no overlapping trades"
+    )
+    try:
+        series = app.daily_years(t, args.years)
+    except DataError as e:
+        return fail(f"[{t}] {e}")
+    now = now_utc()
+    bars = [b for b in series.bars if is_final(series, b, now)]
+    res = od.simulate(bars, trig, stop_at, t1_pct, args.hold_weeks, rules)
+    if len(bars) < 252 * args.years * 0.9:
+        res.notes.append(f"Only {len(bars)} daily bars were available for the {args.years}-year window.")
+    if args.json:
+        print(json.dumps({"ticker": t, "rule": rule_text, "setup": setup_text, "source": series.source, **od.to_dict(res)}, indent=2))
+        return 0
+    for line in od.lines(t, rule_text, setup_text, res, f"{series.source}, final closes"):
+        print(line)
+    print(DISCLAIMER)
+    return 0
+
+
 # ---- parser ----------------------------------------------------------------
 
 
@@ -1443,6 +1501,20 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--quarters", type=int, default=6, help="how many quarters to show (default 6)")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_financials)
+
+    s = sub.add_parser("odds", help="replay your swing rules on a ticker's daily history: T1 first vs stopped vs timed out")
+    s.add_argument("ticker")
+    g = s.add_mutually_exclusive_group(required=True)
+    g.add_argument("--close-above", type=float, help="trigger: the first close above this price")
+    g.add_argument("--rule", choices=("breakout20", "reclaim20", "oversold-bounce"), help="trigger: a daily setup rule")
+    g2 = s.add_mutually_exclusive_group()
+    g2.add_argument("--stop-atr", type=float, help="stop this many ATR(14) under the entry")
+    g2.add_argument("--stop-pct", type=float, default=8.0, help="stop this many percent under the entry (default 8)")
+    s.add_argument("--t1-pct", type=float, help="T1 this many percent over the entry (default: the low end of rules.target_1_pct)")
+    s.add_argument("--hold-weeks", type=float, default=6.0, help="time out after this many weeks (default 6)")
+    s.add_argument("--years", type=int, default=3, help="years of daily history (default 3)")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_odds)
 
     return p
 

@@ -113,3 +113,43 @@ def relative_strength(bars: Sequence[Bar], bench: Sequence[Bar], n: int) -> tupl
         return None
     a, z = common[-n - 1], common[-1]
     return pct(a.close, z.close), pct(bench_close[a.day], bench_close[z.day])
+
+
+def rsi_series(closes: Sequence[float], n: int = 14) -> list[float | None]:
+    """Wilder RSI at every index (None until there are n changes); same values as wilder_rsi on each prefix."""
+    out: list[float | None] = [None] * len(closes)
+    if len(closes) < n + 1:
+        return out
+    gains = losses = 0.0
+    for i in range(1, n + 1):
+        d = closes[i] - closes[i - 1]
+        gains += max(d, 0.0)
+        losses += max(-d, 0.0)
+    g, l = gains / n, losses / n
+
+    def value(g: float, l: float) -> float:
+        if l == 0:
+            return 100.0 if g > 0 else 50.0
+        return 100 - 100 / (1 + g / l)
+
+    out[n] = value(g, l)
+    for i in range(n + 1, len(closes)):
+        d = closes[i] - closes[i - 1]
+        g = (g * (n - 1) + max(d, 0.0)) / n
+        l = (l * (n - 1) + max(-d, 0.0)) / n
+        out[i] = value(g, l)
+    return out
+
+
+def atr_series(bars: Sequence[Bar], n: int = 14) -> list[float | None]:
+    """Wilder ATR at every index (None until n true ranges exist); same values as wilder_atr on each prefix."""
+    out: list[float | None] = [None] * len(bars)
+    trs = true_ranges(bars)
+    if len(trs) < n:
+        return out
+    atr = sum(trs[:n]) / n
+    out[n] = atr
+    for i, tr in enumerate(trs[n:], start=n + 1):
+        atr = (atr * (n - 1) + tr) / n
+        out[i] = atr
+    return out
