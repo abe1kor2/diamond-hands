@@ -1,6 +1,6 @@
 ---
 name: level-watch
-description: Check where each holding and pending order sits against its stop, targets, buy zone, and trailing stop. Use for "where are my stops," "anything near a target," or the scheduled hourly price watch.
+description: Check where each holding and pending order sits against its stop, targets, buy zone, and trailing stop, and set the trader's own price alerts. Use for "where are my stops," "anything near a target," "alert me if X closes below Y," "tell me if X moves 5%," or the scheduled hourly price watch.
 ---
 
 # Level watch

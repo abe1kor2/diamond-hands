@@ -1,6 +1,6 @@
 ---
 name: after-close
-description: End-of-day check. Use for the scheduled after-close run or "how did today close."
+description: End-of-day check. Use for the scheduled after-close run, "how did today close," "end of day check," "did anything hit my stop today," or "what's on for tomorrow."
 ---
 
 # After close

@@ -1,6 +1,7 @@
 ---
 name: paper-book
-description: Run and report the virtual paper account. Use for paper trade orders and fills, the end-of-day scorecard, or questions about paper performance vs the benchmark.
+description: Run and report the virtual paper account. Use for paper trade orders and fills, the end-of-day scorecard, or questions about paper performance vs the benchmark. Triggers include "paper buy X," "how's the paper book doing," "paper scorecard," "cancel my paper order."
+argument-hint: "[buy|sell|cancel|process|scorecard|ledger ...]"
 ---
 
 # Paper book

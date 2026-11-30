@@ -1,6 +1,7 @@
 ---
 name: earnings-recap
-description: Recap a company's latest earnings report. Covers what management said on the call, how the stock, its peers and the index are trading, and what analysts and traders are saying, with sources. Use for "how was NVDA's earnings call," "how is the market taking X's earnings," "recap the earnings," or when a holding has just reported. Before a report, records the options-implied move.
+description: Recap a company's latest earnings report. Covers the reported numbers (from SEC filings), what management said on the call, how the stock, its peers and the index are trading, and what analysts and traders are saying, with sources. Use for "how was NVDA's earnings call," "how is the market taking X's earnings," "recap the earnings," "what were X's numbers," "is revenue growing," or when a holding has just reported. Before a report, records the options-implied move.
+argument-hint: "TICKER [peers or notes]"
 ---
 
 # Earnings recap

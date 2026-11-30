@@ -1,6 +1,7 @@
 ---
 name: analytics
-description: Price, volume, and candle analytics for a ticker. Use when asked about unusual volume, big green or red candles, gaps, streaks, trend vs moving averages, RSI, ATR, support/resistance, or relative strength vs the index or sector.
+description: Price, volume, and candle analytics for a ticker. Use when asked about unusual volume, big green or red candles, gaps, streaks, trend vs moving averages, RSI, ATR, support/resistance, or relative strength vs the index or sector. Triggers include "how's X's volume," "read the candles on X," "is X above its 50-day," "how is X doing vs the index."
+argument-hint: "TICKER [TICKER ...]"
 ---
 
 # Analytics

@@ -1,6 +1,7 @@
 ---
 name: trade-log
-description: Record a buy or sell the trader reports, or a position they already hold, then update holdings and the plan. Use when the trader says "I bought," "I sold," "I trimmed," "I'm holding," "I own," or sends a fill.
+description: Record a buy or sell the trader reports, or a position they already hold, then update holdings and the plan. Use when the trader says "I bought," "I sold," "I trimmed," "I'm holding," "I own," "log my trade," or sends a fill.
+argument-hint: "bought|sold SHARES TICKER @ PRICE [account]"
 ---
 
 # Trade log

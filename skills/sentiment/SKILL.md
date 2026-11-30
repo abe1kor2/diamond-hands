@@ -1,6 +1,7 @@
 ---
 name: sentiment
-description: Measure crowd and market sentiment for a ticker or the whole market. Use when asked what people are saying, whether the crowd is buying the dip or selling the top, how the mood has shifted, or for the Fear & Greed / put-call / VIX picture.
+description: Measure crowd and market sentiment for a ticker or the whole market. Use when asked "what are people saying about X," whether the crowd is buying the dip or selling the top, "how's the mood," how the mood has shifted, or for the Fear & Greed / put-call / VIX picture.
+argument-hint: "[TICKER | market]"
 ---
 
 # Sentiment

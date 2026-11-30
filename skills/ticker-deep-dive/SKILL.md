@@ -1,6 +1,7 @@
 ---
 name: ticker-deep-dive
-description: One full picture of a single ticker. Use for "tell me everything about X" or before planning a new trade.
+description: One full picture of a single ticker. Use for "tell me everything about X," "deep dive on X," "give me the full picture on X," or before planning a new trade.
+argument-hint: "TICKER"
 ---
 
 # Ticker deep dive

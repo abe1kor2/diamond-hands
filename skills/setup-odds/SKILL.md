@@ -1,6 +1,7 @@
 ---
 name: setup-odds
-description: Replay a setup on a ticker's own history to show how often it reached its target before its stop. Use when asked "how often does this work," "what are the odds," or to test a rule before trusting it.
+description: Replay the trader's swing rules on a ticker's own daily history to show how often a setup reached T1 before its stop. Use when asked "how often does this work," "what are the odds," "has this setup worked on X before," "backtest this," or to test a rule before trusting it.
+argument-hint: "TICKER [setup or close-above level]"
 ---
 
 # Setup odds

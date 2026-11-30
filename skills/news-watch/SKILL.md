@@ -1,6 +1,7 @@
 ---
 name: news-watch
-description: Check news and regulatory filings for holdings and watchlist names. Use for "any news on X," CEO/CFO changes, guidance, deals, lawsuits, analyst rating changes, insider trades, or the scheduled hourly news sweep.
+description: Check news and regulatory filings for holdings and watchlist names, new items only. Use for "any news on X," "anything new on my stocks," "why is X moving," CEO/CFO changes, earnings releases, deals, lawsuits, analyst rating changes, insider trades, or the scheduled hourly news sweep.
+argument-hint: "[TICKER ...]"
 ---
 
 # News watch

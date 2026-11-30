@@ -1,6 +1,7 @@
 ---
 name: holdings
-description: Show what the trader holds priced right now, or look up the current price of any ticker. Use for "what am I holding," "how are my positions doing," "what's NVDA at," "price of X," or "I hold X, where is it now."
+description: Show what the trader holds priced right now, or look up the current price of any ticker. Use for "what am I holding," "how are my positions doing," "what's NVDA at," "price of X," "how's my TFSA doing," or "I hold X, where is it now."
+argument-hint: "[TICKER ...]"
 ---
 
 # Holdings and quotes

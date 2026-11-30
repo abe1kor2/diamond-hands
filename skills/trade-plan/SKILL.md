@@ -1,6 +1,7 @@
 ---
 name: trade-plan
-description: Build a written plan and risk card for a trade idea or an existing position. Use when the trader asks to plan a trade, size a position, or see entry, stop, target, and out-by levels.
+description: Build a written plan and risk card for a trade idea or an existing position. Use when the trader asks to plan a trade, size a position, or see entry, stop, target, and out-by levels. Triggers include "plan a buy of X," "how many shares can I buy," "where could my stop go," "is this within my rules," "risk card for X."
+argument-hint: "TICKER [trigger] [stop] [T1] [out-by]"
 ---
 
 # Trade plan

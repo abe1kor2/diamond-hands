@@ -1,6 +1,6 @@
 ---
 name: diamond-hands
-description: Main entry point for Diamond Hands, a facts-first swing-trading partner. Use for any question about the trader's holdings, watchlist, trade plans, stops and targets, market sentiment, price/volume analytics, news, or the paper book, and for every scheduled diamond-hands run. Routes to the matching sub-skill and enforces the shared rules.
+description: Main entry point for Diamond Hands, a facts-first swing-trading partner. Use for any question about the trader's holdings, watchlist, trade plans, stops and targets, news and filings, price/volume analytics, setups and odds, the calendar, or the paper book, and for every scheduled diamond-hands run. Triggers include "what am I holding," "how are my positions," "anything new on my stocks," "check my levels," "run the brief." Routes to the matching sub-skill and enforces the shared rules.
 ---
 
 # Diamond Hands (router)

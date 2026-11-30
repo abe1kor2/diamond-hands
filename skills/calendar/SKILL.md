@@ -1,6 +1,7 @@
 ---
 name: calendar
-description: Upcoming events that touch the trader's holdings and the market. Use for earnings dates, ex-dividend dates, Fed/BoC decisions, CPI/PPI/jobs releases, exchange holidays and early closes, and out-by dates.
+description: Upcoming events that touch the trader's holdings and the market, and whether the market is open. Use for earnings dates, ex-dividend dates, Fed/BoC decisions, CPI/PPI/jobs releases, NYSE and TSX holidays and early closes, and out-by dates. Triggers include "what's coming up," "any earnings this week," "when's the next Fed meeting," "is the market open," "is the TSX closed Monday."
+argument-hint: "[TICKER ...] [days]"
 ---
 
 # Calendar

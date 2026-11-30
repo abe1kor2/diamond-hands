@@ -1,6 +1,6 @@
 ---
 name: morning-brief
-description: Pre-market summary. Use for the scheduled morning run or when the trader asks "what's happening this morning."
+description: Pre-market summary. Use for the scheduled morning run or when the trader asks "what's happening this morning," "morning brief," "anything overnight," or "what do I need to know before the open."
 ---
 
 # Morning brief

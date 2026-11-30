@@ -1,6 +1,6 @@
 ---
 name: weekly-review
-description: Weekend review of every position and idea. Use for the weekly run or "give me the week."
+description: Weekend review of every position and idea. Use for the weekly run, "give me the week," "weekly review," "how did my positions do this week," or "what's coming up next week."
 ---
 
 # Weekly review
