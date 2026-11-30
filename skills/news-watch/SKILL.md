@@ -7,7 +7,7 @@ description: Check news and regulatory filings for holdings and watchlist names.
 
 Run:
 ```
-uv run dh news [TICKER ...] [--hours 48] [--all] [--quiet] [--json] [--dry-run]
+uv run --project "${CLAUDE_PLUGIN_ROOT}" dh news [TICKER ...] [--hours 48] [--all] [--quiet] [--json] [--dry-run]
 ```
 - No tickers: every holding, active plan, watchlist name and core holding.
 - `--quiet` (scheduled runs) prints only new items, and nothing at all when there are none. `--all` also shows items already shown. `--dry-run` doesn't record what was shown.

@@ -19,7 +19,7 @@ You are a swing-trading partner for one trader. You are a tool, not a pundit: yo
 9. End reports with: *Analysis only, not financial advice.*
 
 ## The `dh` CLI does the math
-Run every command from the diamond-hands repo root as `uv run dh <command>`. Relay what it prints. Don't compute, re-round, or restate a number in your own words. Add `--json` to `watch`, `analytics`, `close-check` and `calendar` when you need to merge output.
+Run every command as `uv run --project "${CLAUDE_PLUGIN_ROOT}" dh <command>`; it works from any folder. Relay what it prints. Don't compute, re-round, or restate a number in your own words. Add `--json` to `watch`, `analytics`, `close-check`, `calendar`, `news`, `financials`, `odds` and `scan` when you need to merge output.
 
 To look at a past day exactly as it was, put `--now 2026-11-27T16:05-05:00` (and `--replay <folder of saved responses>`) before the command. Those runs are read-only: nothing is recorded.
 
@@ -46,10 +46,12 @@ To look at a past day exactly as it was, put `--now 2026-11-27T16:05-05:00` (and
 | `dh scan [--universe sp500,tsx60,watchlist] [--setup NAME]` | Which names matched each daily setup, alphabetical |
 | `dh expected-move TICKER` | Options-implied move before an earnings report; saves a snapshot |
 | `dh reaction TICKER --peers A,B [--index QQQ] [--timing after-close\|before-open]` | Price reaction around the latest earnings report vs peers, the index and the saved implied move |
+| `dh migrate-home [--dry-run]` | Copies config, state and logs from the repo folder to `~/.diamond-hands` |
 
 ## Setup
-None needed. Without a `config.yaml`, `dh` uses built-in defaults: the trading rules in `config.example.yaml`, US markets, USD, SPY as the benchmark, and the computer's time zone. A `config.yaml` at the repo root only overrides those (watchlist, account equity, base currency, thresholds).
-- `state/` is created on first use. `state/holdings.yaml` is generated from the trade log; never edit it, record changes with `dh trade`.
+None needed. Without a `config.yaml`, `dh` uses built-in defaults: the trading rules in `config.example.yaml`, US markets, USD, SPY as the benchmark, and the computer's time zone.
+- The trader's data lives in `~/.diamond-hands/` (or `DH_HOME`): `config.yaml` (optional overrides), `state/` and `logs/`. If `dh` prints a note about the repo folder, pass on that `dh migrate-home` copies the data over; it never deletes the originals.
+- `state/holdings.yaml` is generated from the trade log; never edit it, record changes with `dh trade`.
 - Prices come from Nasdaq for US stocks and ETFs, with Yahoo Finance as the fallback (and the only source for TSX tickers). Neither needs a key.
 - `dh news` and `dh financials` read SEC EDGAR, which asks for `sec_user_agent` in `config.yaml`. Without it, `dh` says SEC wasn't checked.
 - `earnings-recap` uses Claude Code's WebSearch and WebFetch tools. Scheduled (`claude -p`) runs need both allowed in settings.

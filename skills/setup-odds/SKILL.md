@@ -7,7 +7,7 @@ description: Replay a setup on a ticker's own history to show how often it reach
 
 Run:
 ```
-uv run dh odds TICKER (--close-above X | --rule breakout20 | --rule reclaim20 | --rule oversold-bounce) [--stop-pct 8 | --stop-atr 2] [--t1-pct 10] [--hold-weeks 6] [--years 3] [--json]
+uv run --project "${CLAUDE_PLUGIN_ROOT}" dh odds TICKER (--close-above X | --rule breakout20 | --rule reclaim20 | --rule oversold-bounce) [--stop-pct 8 | --stop-atr 2] [--t1-pct 10] [--hold-weeks 6] [--years 3] [--json]
 ```
 Pick the trigger from the trader's question or plan: a level ("first close above 360") or a named rule:
 - `breakout20`: a close above the prior 20-day closing high on at least `alerts.relative_volume_flag`× 20-day volume.

@@ -20,6 +20,7 @@ paper_book:
 @pytest.fixture(autouse=True)
 def isolated(tmp_path_factory, monkeypatch):
     """Every test: a throwaway DH_HOME, an unpinned clock, no replay, writable state, and no network."""
+    monkeypatch.setenv("DH_HOME", str(tmp_path_factory.mktemp("dh-home")))
     for var in ("DH_NOW", "DH_REPLAY", "DH_RECORD"):
         monkeypatch.delenv(var, raising=False)
     timeutil.pin_now(None)

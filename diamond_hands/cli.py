@@ -14,13 +14,14 @@ from . import DISCLAIMER, __version__
 from . import earnings as earn
 from . import events as ev
 from . import financials as fin
+from . import home
 from . import news as nw
 from . import odds as od
 from . import scan as sc
 from . import setups as su
 from .alerts import KINDS as ALERT_KINDS, AdhocBook, Alert, Dispatcher, check_adhoc
 from .analytics import Analytics, compute as compute_analytics, ext_hours_summary
-from .config import Config, ConfigError, infer_currency, is_canadian, load_config
+from .config import ROOT, Config, ConfigError, data_home, infer_currency, is_canadian, legacy_data, load_config
 from .data import http, nasdaq, yahoo
 from .data.fx import FxConverter, usdcad
 from .data.http import DataError
@@ -1366,6 +1367,18 @@ def cmd_alert(app: App, args) -> int:
     return 0
 
 
+def cmd_migrate_home(app: App, args) -> int:
+    dest = Path(os.environ.get("DH_HOME") or "~/.diamond-hands").expanduser()
+    m = home.migrate(ROOT, dest, args.dry_run)
+    print(m.message)
+    if args.dry_run and m.files:
+        for f in m.files[:50]:
+            print(f"  {f}")
+        if len(m.files) > 50:
+            print(f"  … and {len(m.files) - 50} more")
+    return 0 if (m.verified or args.dry_run or not m.files) else 1
+
+
 # ---- parser ----------------------------------------------------------------
 
 
@@ -1383,8 +1396,8 @@ def _trigger_args(p: argparse.ArgumentParser, required: bool) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="dh", description="Diamond Hands: facts-first swing-trading partner.")
-    p.add_argument("--config", type=Path, default=None, help="path to config.yaml (optional; default: repo root)")
+    p = argparse.ArgumentParser(prog="dh", description="Diamond Hands: facts-first swing-trading partner. It never places orders.")
+    p.add_argument("--config", type=Path, default=None, help="path to config.yaml; its folder holds state/ and logs/ (default: $DH_HOME or ~/.diamond-hands)")
     p.add_argument("--now", help="pin the clock to an ISO time with offset, e.g. 2026-11-27T16:05-05:00 (also DH_NOW); the run is read-only")
     p.add_argument("--replay", help="serve every price/data request from this folder of saved responses (also DH_REPLAY); the run is read-only")
     p.add_argument("--version", action="version", version=__version__)
@@ -1607,6 +1620,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("alert_id")
     s.set_defaults(func=cmd_alert)
 
+    s = sub.add_parser("migrate-home", help="copy config.yaml, state/ and logs/ from the repo folder to DH_HOME (~/.diamond-hands); never deletes")
+    s.add_argument("--dry-run", action="store_true", help="list what would be copied")
+    s.set_defaults(func=cmd_migrate_home)
     return p
 
 
@@ -1640,6 +1656,8 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as e:
         print(f"config error: {e}", file=sys.stderr)
         return 2
+    if cfg.legacy_home and args.func is not cmd_migrate_home:
+        print(f"Note: your data is in the repo folder ({cfg.root}). Run `dh migrate-home` to copy it to ~/.diamond-hands.", file=sys.stderr)
     try:
         return args.func(App(cfg), args) or 0
     except ReadOnlyError as e:

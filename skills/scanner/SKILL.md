@@ -8,7 +8,7 @@ argument-hint: "[--universe sp500,tsx60,watchlist] [--setup NAME]"
 
 Run:
 ```
-uv run dh scan [--universe sp500,tsx60,watchlist] [--setup breakout20|reclaim20|bull-flag|oversold-bounce] [--json]
+uv run --project "${CLAUDE_PLUGIN_ROOT}" dh scan [--universe sp500,tsx60,watchlist] [--setup breakout20|reclaim20|bull-flag|oversold-bounce] [--json]
 ```
 - Universe (default all three): S&P 500 and S&P/TSX 60 members from Wikipedia, saved in `state/universe/` and reused for 7 days (if a refresh fails, `dh` uses the saved list and says how old it is), plus the watchlist.
 - Daily bars only, from official closes. They're cached in `state/bars/`, so later runs fetch only the new sessions. The first full run takes a few minutes; `dh` paces its requests.

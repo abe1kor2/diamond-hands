@@ -8,21 +8,21 @@ description: Recap a company's latest earnings report. Covers what management sa
 Facts from the call and the coverage, plus the trading reaction from `dh`. Every number is either printed by `dh` or quoted from a page you read this run, with its link. You report what was said and how the stock traded; you don't grade the quarter.
 
 ## Before the report
-If the company hasn't reported yet, run `uv run dh expected-move TICKER`. It prints the options-implied move (at-the-money straddle on the first expiry after the report) and saves it, so the recap can compare against it later. Relay it and stop unless the trader asked for more.
+If the company hasn't reported yet, run `uv run --project "${CLAUDE_PLUGIN_ROOT}" dh expected-move TICKER`. It prints the options-implied move (at-the-money straddle on the first expiry after the report) and saves it, so the recap can compare against it later. Relay it and stop unless the trader asked for more.
 
 ## 1. Trading reaction (`dh`)
 ```
-uv run dh reaction TICKER --peers A,B,C [--index QQQ] [--timing after-close|before-open]
+uv run --project "${CLAUDE_PLUGIN_ROOT}" dh reaction TICKER --peers A,B,C [--index QQQ] [--timing after-close|before-open]
 ```
 - **Peers:** 2–4 companies the coverage names as moving with it, or same-industry names from the trader's watchlist. Say which peers you chose.
 - **Index:** `--index QQQ` for Nasdaq-100 names; otherwise leave the default (the configured benchmark).
 - **Timing:** if `dh` prints "time of day not supplied", get it from the company's release or the transcript ("after the close" / "before the open"), then rerun with `--timing`.
 - It prints EPS against consensus, the pre-report close against the prior month and the 52-week range, the earnings-night after-hours trade (available until 4 PM ET the next day), the first session after the report, every session since for the stock, its peers and the index, the change since the pre-report close, the saved options-implied move, and the trader's stop and T1 distances. Report any large single-session move and find its cause in the coverage; it may have nothing to do with the earnings.
-- If the trader holds another listing of the same company (a Canadian depositary receipt, for example), also run `uv run dh quote <that ticker>`.
+- If the trader holds another listing of the same company (a Canadian depositary receipt, for example), also run `uv run --project "${CLAUDE_PLUGIN_ROOT}" dh quote <that ticker>`.
 
 ## 2. Reported numbers (`dh`)
 ```
-uv run dh financials TICKER [--quarters 6]
+uv run --project "${CLAUDE_PLUGIN_ROOT}" dh financials TICKER [--quarters 6]
 ```
 - Revenue, gross margin, operating margin, net income and diluted EPS by quarter, each against the same quarter a year earlier, plus TTM, from SEC XBRL. Every line cites the filing (`SEC XBRL, 10-Q filed 2026-08-26`). A Q4 row is the fiscal year minus Q1–Q3 and is labelled "derived"; its diluted EPS shows "—".
 - US filers (us-gaap) and 40-F filers (ifrs-full, mostly annual). A ticker with no SEC filings prints "not covered"; a CDR uses its underlying (`aliases:`).

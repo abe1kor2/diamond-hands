@@ -11,15 +11,15 @@ Every trade gets these before it starts, using `config.yaml` `rules`:
 - **Stop:** close-based, about 7–10% under entry or under the weekly trend.
 - **Out-by:** 4–8 weeks.
 - **Size:** about 1% equity at risk to the stop, capped at 10% of equity, and within the cash the account has after its buffer (`accounts:` in config.yaml).
-- **Catalysts inside the hold:** earnings (from `dh`). Ex-dividend dates and key releases: `uv run dh calendar TICKER --days <days until out-by>` (the economic calendar only reaches about three weeks ahead).
+- **Catalysts inside the hold:** earnings (from `dh`). Ex-dividend dates and key releases: `uv run --project "${CLAUDE_PLUGIN_ROOT}" dh calendar TICKER --days <days until out-by>` (the economic calendar only reaches about three weeks ahead).
 
 The trader supplies the levels. If the trigger, stop, T1 or out-by date is missing, ask for it; don't pick one.
 
 ## Commands
-- New idea: `uv run dh plan new TICKER --limit X | --close-above X | --zone LOW HIGH --stop S --t1 T --out-by YYYY-MM-DD [--shares N] [--account TFSA] [--ack-earnings]`. With no `--shares`, the card shows the share count that fits the rules and which limit decided it.
-- Change a plan: `uv run dh plan update TICKER [--stop S] [--t1 T] [--out-by D] [--ack-earnings] --reason "..."`.
-- Existing plan's card: `uv run dh risk-card TICKER`.
-- Candidate levels: `uv run dh plan levels TICKER --entry X [--atr-mult 2] [--t1-r 1.5]` lists close-based stops (N × ATR(14) under the entry, the latest higher swing low, the 10-week MA, and each end of the stop rule), each with its distance, ✓/✗ against the stop rule, and T1 at 1R/1.5R/2R with ✓/✗ against the T1 rule. It refuses a candidate (and says why) when it sits at or above the entry, less than one day's ATR below it, or outside the stop rule. Relay these as "candidates vs your rules"; never say which to use. The trader still supplies the levels.
+- New idea: `uv run --project "${CLAUDE_PLUGIN_ROOT}" dh plan new TICKER --limit X | --close-above X | --zone LOW HIGH --stop S --t1 T --out-by YYYY-MM-DD [--shares N] [--account TFSA] [--ack-earnings]`. With no `--shares`, the card shows the share count that fits the rules and which limit decided it.
+- Change a plan: `uv run --project "${CLAUDE_PLUGIN_ROOT}" dh plan update TICKER [--stop S] [--t1 T] [--out-by D] [--ack-earnings] --reason "..."`.
+- Existing plan's card: `uv run --project "${CLAUDE_PLUGIN_ROOT}" dh risk-card TICKER`.
+- Candidate levels: `uv run --project "${CLAUDE_PLUGIN_ROOT}" dh plan levels TICKER --entry X [--atr-mult 2] [--t1-r 1.5]` lists close-based stops (N × ATR(14) under the entry, the latest higher swing low, the 10-week MA, and each end of the stop rule), each with its distance, ✓/✗ against the stop rule, and T1 at 1R/1.5R/2R with ✓/✗ against the T1 rule. It refuses a candidate (and says why) when it sits at or above the entry, less than one day's ATR below it, or outside the stop rule. Relay these as "candidates vs your rules"; never say which to use. The trader still supplies the levels.
 - Paper ideas go through `paper-book`.
 - `--ack-earnings` records that the trader knows earnings fall inside the hold; only then does that check pass.
 

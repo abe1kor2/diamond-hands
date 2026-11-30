@@ -7,11 +7,11 @@ description: Upcoming events that touch the trader's holdings and the market. Us
 
 Run:
 ```
-uv run dh calendar [TICKER ...] [--days N] [--no-macro] [--json]
+uv run --project "${CLAUDE_PLUGIN_ROOT}" dh calendar [TICKER ...] [--days N] [--no-macro] [--json]
 ```
 - With no tickers it covers every active plan (real and paper) plus the watchlist. The window starts today and runs 14 days unless `--days` says otherwise.
 - `--json` is for merging into another report (`morning-brief`, `after-close`, `weekly-review`).
-- "Is the market open?": `uv run dh market-open [--market NYSE|TSX]` prints the reason (weekend, holiday, before the open, after an early close) and exits 0 when open, 1 when closed.
+- "Is the market open?": `uv run --project "${CLAUDE_PLUGIN_ROOT}" dh market-open [--market NYSE|TSX]` prints the reason (weekend, holiday, before the open, after an early close) and exits 0 when open, 1 when closed.
 
 It prints, day by day and soonest first, with the source in brackets on every line:
 - **Earnings**, with the time of day (before the open / after the close) when the source gives it. Nasdaq's dates come from Zacks and are marked "expected"; say "expected," not "confirmed."

@@ -3,10 +3,10 @@ from datetime import date, datetime, timedelta
 import pytest
 from helpers import ET, mkbar, mkseries
 
-from diamond_hands import cli, config
+from diamond_hands import cli, config, home
 from diamond_hands.alerts import AdhocAlert, AdhocBook, check_adhoc
 from diamond_hands.cli import main
-from diamond_hands.config import load_config
+from diamond_hands.config import data_home, load_config
 from diamond_hands.store import Store
 
 # ---------------------------------------------------------------- ad-hoc alerts
@@ -62,3 +62,84 @@ def test_watch_fires_an_adhoc_alert_once(tmp_path, monkeypatch, capsys):
     assert main(["--config", str(p), "alert", "list"]) == 0
     assert "XYZ: close below 31.80 (base)" in capsys.readouterr().out
 
+
+# ---------------------------------------------------------------- data home
+
+
+def test_data_home_resolution(tmp_path, monkeypatch):
+    repo, user = tmp_path / "repo", tmp_path / "user-home"
+    repo.mkdir()
+    monkeypatch.setattr(config, "ROOT", repo)
+    monkeypatch.setattr(config, "DEFAULT_HOME", user / ".diamond-hands")
+    monkeypatch.setenv("DH_HOME", str(tmp_path / "custom"))
+    assert data_home() == (tmp_path / "custom", False)
+    monkeypatch.delenv("DH_HOME")
+    assert data_home() == (user / ".diamond-hands", False)  # fresh install
+    (repo / "state").mkdir()
+    (repo / "state" / "plans.jsonl").write_text("{}\n")
+    assert data_home() == (repo, True)  # legacy data, not migrated yet
+    (user / ".diamond-hands").mkdir(parents=True)
+    assert data_home() == (user / ".diamond-hands", False)
+    explicit = tmp_path / "x" / "config.yaml"
+    explicit.parent.mkdir()
+    explicit.write_text("timezone: America/Toronto\n")
+    assert load_config(explicit).state_dir == (tmp_path / "x" / "state").resolve()
+
+
+def test_legacy_hint(tmp_path, monkeypatch, capsys):
+    repo = tmp_path / "repo"
+    (repo / "state").mkdir(parents=True)
+    (repo / "state" / "plans.jsonl").write_text("")
+    monkeypatch.setattr(config, "ROOT", repo)
+    monkeypatch.setattr(config, "DEFAULT_HOME", tmp_path / "none" / ".diamond-hands")
+    monkeypatch.delenv("DH_HOME")
+    assert main(["plan", "show"]) == 0
+    assert "Run `dh migrate-home`" in capsys.readouterr().err
+
+
+def make_legacy(repo):
+    (repo / "state" / "sentiment").mkdir(parents=True)
+    (repo / "logs").mkdir()
+    (repo / "config.yaml").write_text("timezone: America/St_Johns\n")
+    (repo / "state" / "plans.jsonl").write_text('{"id": "pe-1", "type": "plan"}\n')
+    (repo / "state" / "ledger.jsonl").write_text('{"id": "pl-1", "type": "start"}\n')
+    (repo / "logs" / "alerts.log").write_text("--- one alert\n")
+
+
+def test_migrate_copies_verifies_and_keeps_originals(tmp_path):
+    repo, dest = tmp_path / "repo", tmp_path / "dh-home"
+    make_legacy(repo)
+    before = {p: p.read_bytes() for p in repo.rglob("*") if p.is_file()}
+    m = home.migrate(repo, dest)
+    assert m.copied and m.verified and len(m.files) == 4
+    for p, data in before.items():
+        assert p.read_bytes() == data  # originals untouched
+        assert home.sha256(dest / p.relative_to(repo)) == home.sha256(p)
+    assert (repo / "state" / "MIGRATED").exists() and not (dest / "state" / "MIGRATED").exists()
+
+
+def test_migrate_refuses_a_non_empty_destination(tmp_path):
+    repo, dest = tmp_path / "repo", tmp_path / "dh-home"
+    make_legacy(repo)
+    (dest / "state").mkdir(parents=True)
+    (dest / "state" / "plans.jsonl").write_text("mine\n")
+    m = home.migrate(repo, dest)
+    assert not m.copied and m.message.startswith("Refusing")
+    assert (dest / "state" / "plans.jsonl").read_text() == "mine\n"
+
+
+def test_migrate_dry_run_copies_nothing(tmp_path):
+    repo, dest = tmp_path / "repo", tmp_path / "dh-home"
+    make_legacy(repo)
+    m = home.migrate(repo, dest, dry_run=True)
+    assert not m.copied and "would copy 4 file(s)" in m.message and not dest.exists()
+
+
+def test_cli_migrate_home(tmp_path, monkeypatch, capsys):
+    repo, dest = tmp_path / "repo", tmp_path / "dh-home"
+    make_legacy(repo)
+    monkeypatch.setattr(cli, "ROOT", repo)
+    monkeypatch.setenv("DH_HOME", str(dest))
+    assert main(["migrate-home"]) == 0
+    assert "SHA-256 checksums match" in capsys.readouterr().out
+    assert (dest / "state" / "plans.jsonl").read_text() == '{"id": "pe-1", "type": "plan"}\n'

@@ -2,6 +2,12 @@
 
 With no config.yaml, every setting falls back to a built-in default: the trading rules
 below, US markets, USD, SPY as the benchmark, and the computer's own time zone.
+
+Where the data lives (config.yaml, state/, logs/), first match wins:
+  1. --config PATH (its folder) or the DH_HOME environment variable
+  2. ~/.diamond-hands, when it exists
+  3. the repo folder, when it already holds data (legacy; `dh migrate-home` copies it out)
+  4. ~/.diamond-hands (created on first use)
 """
 
 from __future__ import annotations
@@ -18,6 +24,7 @@ import yaml
 from .timeutil import parse_date
 
 ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_HOME = Path("~/.diamond-hands")
 CA_SUFFIXES = (".TO", ".V", ".NE", ".CN")
 
 
@@ -120,6 +127,7 @@ class Config:
     scan: ScanCfg = field(default_factory=ScanCfg)
     root: Path = ROOT
     from_file: bool = False
+    legacy_home: bool = False  # data still lives in the repo folder
 
     @property
     def state_dir(self) -> Path:
@@ -227,6 +235,27 @@ def system_timezone() -> str:
     return "America/New_York"
 
 
+def legacy_data(root: Path | None = None) -> bool:
+    """True when the repo folder already holds a config.yaml or files under state/ or logs/."""
+    root = root or ROOT
+    if (root / "config.yaml").exists():
+        return True
+    return any(p.is_file() for d in ("state", "logs") if (root / d).is_dir() for p in (root / d).rglob("*"))
+
+
+def data_home() -> tuple[Path, bool]:
+    """(folder for config.yaml, state/ and logs/, whether it's the legacy repo folder)."""
+    env = os.environ.get("DH_HOME")
+    if env:
+        return Path(env).expanduser(), False
+    home = DEFAULT_HOME.expanduser()
+    if home.exists():
+        return home, False
+    if legacy_data(ROOT):
+        return ROOT, True
+    return home, False
+
+
 def _accounts(raw: Any) -> dict[str, AccountCfg]:
     if not raw:
         return {}
@@ -255,7 +284,12 @@ def _scan(raw: Any) -> ScanCfg:
 def load_config(path: Path | str | None = None) -> Config:
     """Load config.yaml. An explicit path must exist; the default one is optional."""
     explicit = path is not None
-    path = Path(path) if explicit else ROOT / "config.yaml"
+    legacy = False
+    if explicit:
+        path = Path(path)
+    else:
+        home, legacy = data_home()
+        path = home / "config.yaml"
     if path.exists():
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         if not isinstance(raw, dict):
@@ -305,4 +339,5 @@ def load_config(path: Path | str | None = None) -> Config:
         scan=_scan(raw.get("scan") or {}),
         root=path.resolve().parent,
         from_file=path.exists(),
+        legacy_home=legacy,
     )

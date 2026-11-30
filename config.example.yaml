@@ -1,6 +1,7 @@
 # OPTIONAL. Diamond Hands runs with no config at all; every value below is the
 # built-in default unless marked "example". To change anything, copy this file
-# to config.yaml (git-ignored) and keep only the lines you want to override.
+# to ~/.diamond-hands/config.yaml (or $DH_HOME/config.yaml) and keep only the
+# lines you want to override. Your state/ and logs/ live in that same folder.
 
 # Canadian setup (example): TFSA/FHSA accounts, TSX listings, CAD as the base
 # currency. To use it, put these lines in config.yaml in place of the matching

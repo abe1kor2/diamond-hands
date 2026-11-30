@@ -5,7 +5,7 @@ from diamond_hands.config import ConfigError, load_config, system_timezone
 
 
 def test_runs_with_no_config_file(monkeypatch, tmp_path):
-    monkeypatch.setattr(config, "ROOT", tmp_path)
+    monkeypatch.setenv("DH_HOME", str(tmp_path))
     cfg = load_config()
     assert not cfg.from_file
     assert cfg.base_currency == "USD"
