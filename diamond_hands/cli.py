@@ -18,7 +18,7 @@ from . import news as nw
 from . import odds as od
 from . import scan as sc
 from . import setups as su
-from .alerts import Alert, Dispatcher
+from .alerts import KINDS as ALERT_KINDS, AdhocBook, Alert, Dispatcher, check_adhoc
 from .analytics import Analytics, compute as compute_analytics, ext_hours_summary
 from .config import Config, ConfigError, infer_currency, is_canadian, load_config
 from .data import http, nasdaq, yahoo
@@ -897,6 +897,26 @@ def cmd_market_open(app: App, args) -> int:
     return 0 if any(ok for ok, _ in results) else 1
 
 
+def _adhoc_alerts(app: App, now: datetime) -> tuple[list[Alert], list[str], list[str]]:
+    """(alerts, status lines, gaps) for every active ad-hoc alert."""
+    alerts, status, gaps = [], [], []
+    for a in AdhocBook(app.store).active():
+        try:
+            s = app.daily(a.ticker)
+        except DataError as e:
+            gaps.append(f"[{a.ticker}] alert {a.alert_id}: {e}")
+            continue
+        last = s.bars[-1]
+        prev = s.bars[-2].close if len(s.bars) >= 2 else None
+        final = is_final(s, last, now)
+        src = f"{s.source} {fmt_time(s.market_time() or s.fetched_at, app.cfg.timezone)}"
+        status.append(f"alert {a.describe()} | {a.ticker} {last.close:.2f} ({fmt_day(last.day)} {'close' if final else 'live'})")
+        hit = check_adhoc(a, last.day, last.close, last.low, last.high, prev, final, src)
+        if hit:
+            alerts.append(hit)
+    return alerts, status, gaps
+
+
 def _paper_note() -> str:
     return f"Paper fills not processed: read-only run ({read_only()})."
 
@@ -915,6 +935,9 @@ def cmd_watch(app: App, args) -> int:
         line, al = check_plan(app.cfg, p, s, now)
         status.append(line)
         alerts += al
+    a_alerts, a_status, a_gaps = _adhoc_alerts(app, now)
+    alerts += a_alerts
+    gaps += a_gaps
     if not app.cfg.paper_book.enabled:
         paper = []
     elif read_only():
@@ -924,15 +947,15 @@ def cmd_watch(app: App, args) -> int:
     new = app.dispatcher.send(alerts, dry_run=dry)
 
     if args.json:
-        print(json.dumps({"status": status, "new_alerts": [a.text() for a in new], "gaps": gaps, "paper": paper}, indent=2))
+        print(json.dumps({"status": status, "alerts": a_status, "new_alerts": [a.text() for a in new], "gaps": gaps, "paper": paper}, indent=2))
         return 0
     if not args.quiet:
-        if not status and not gaps:
+        if not status and not gaps and not a_status:
             print("No active plans in a real account. Record trades with `dh trade` or ideas with `dh plan new`.")
-        for line in status:
+        for line in status + a_status:
             print(line)
-        if status:
-            print(f"Source: {', '.join(sorted(used))}, checked {fmt_time(now, app.cfg.timezone)}.")
+        if status or a_status:
+            print(f"Source: {', '.join(sorted(used)) or 'see each line'}, checked {fmt_time(now, app.cfg.timezone)}.")
     for a in new:
         print("\n" + a.text())
     for g in gaps:
@@ -1052,6 +1075,10 @@ def cmd_close_check(app: App, args) -> int:
     for reason, tickers in skipped.items():
         checks.append(f"Price cross-check skipped for {', '.join(tickers)}: {reason}")
 
+    a_alerts, a_status, a_gaps = _adhoc_alerts(app, now)
+    alerts += a_alerts
+    gaps += a_gaps
+
     flagged, open_sessions = 0, []
     symbols = _analytics_symbols(app)
     for sym in symbols:
@@ -1081,12 +1108,12 @@ def cmd_close_check(app: App, args) -> int:
     new = app.dispatcher.send(alerts, dry_run=dry)
     if args.json:
         print(json.dumps({
-            "status": status, "new_alerts": [a.text() for a in new], "checks": checks, "gaps": gaps, "paper": paper,
+            "status": status, "alerts": a_status, "new_alerts": [a.text() for a in new], "checks": checks, "gaps": gaps, "paper": paper,
             "tomorrow": calendar_json(tomorrow, app.cfg.timezone),
         }, indent=2))
         return 0
     print(f"After-close check, {fmt_time(now, app.cfg.timezone)}")
-    for line in status:
+    for line in status + a_status:
         print(line)
     print(f"Analytics run on {len(symbols)} symbol(s); {flagged} rule match(es).")
     if open_sessions:
@@ -1315,6 +1342,30 @@ def cmd_scan(app: App, args) -> int:
     return 0
 
 
+def cmd_alert(app: App, args) -> int:
+    book = AdhocBook(app.store)
+    if args.alert_cmd == "list":
+        alerts = book.active()
+        for a in alerts:
+            print(a.describe() + f" (set {fmt_time(parse_dt(a.created), app.cfg.timezone)})")
+        if not alerts:
+            print("No alerts set. Add one with: dh alert add TICKER --close-below X")
+        return 0
+    if read_only():
+        return fail(f"dh alert {args.alert_cmd} records an entry, so it doesn't run in a read-only run ({read_only()}).")
+    if args.alert_cmd == "remove":
+        if not book.remove(args.alert_id):
+            return fail(f"No active alert {args.alert_id}. See: dh alert list")
+        print(f"Alert {args.alert_id} removed (logged as a new entry; the original stays in state/alerts.jsonl).")
+        return 0
+    kind, level = next((k, getattr(args, k)) for k in ALERT_KINDS if getattr(args, k) is not None)
+    if level <= 0:
+        return fail("the alert level must be positive")
+    a = book.add(args.ticker, kind, level, args.note or "")
+    print(f"Alert set: {a.describe()}. `dh watch` and `dh close-check` check it; it fires once.")
+    return 0
+
+
 # ---- parser ----------------------------------------------------------------
 
 
@@ -1437,7 +1488,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--offline", action="store_true")
     s.set_defaults(func=cmd_risk_card)
 
-    s = sub.add_parser("watch", help="price/level watch for real plans; processes paper fills")
+    s = sub.add_parser("watch", help="price/level watch for real plans and your own alerts; processes paper fills")
     s.add_argument("--json", action="store_true")
     s.add_argument("--quiet", action="store_true", help="print only new alerts, data gaps and paper fills")
     s.add_argument("--dry-run", action="store_true", help="don't mark alerts as sent")
@@ -1448,7 +1499,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_analytics)
 
-    s = sub.add_parser("close-check", help="after-close: close-based stops, analytics flags, trailing stops, paper scorecard, tomorrow's events")
+    s = sub.add_parser("close-check", help="after-close: close-based stops, your alerts, analytics flags, trailing stops, paper scorecard, tomorrow's events")
     s.add_argument("--json", action="store_true")
     s.add_argument("--dry-run", action="store_true", help="don't mark alerts as sent")
     s.set_defaults(func=cmd_close_check)
@@ -1537,6 +1588,24 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--setup", choices=sc.ALL_SETUPS, help="only this setup")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_scan)
+
+    alert = sub.add_parser("alert", help="your own price alerts, checked by watch and close-check (each fires once)")
+    asub = alert.add_subparsers(dest="alert_cmd", required=True)
+    s = asub.add_parser("add", help="set an alert")
+    s.add_argument("ticker")
+    g = s.add_mutually_exclusive_group(required=True)
+    g.add_argument("--close-below", dest="close_below", type=float, help="an official close below this price")
+    g.add_argument("--close-above", dest="close_above", type=float, help="an official close above this price")
+    g.add_argument("--below", type=float, help="trades at or below this price (intraday touch)")
+    g.add_argument("--above", type=float, help="trades at or above this price (intraday touch)")
+    g.add_argument("--move", type=float, metavar="PCT", help="moves at least this percent vs the prior close")
+    s.add_argument("--note")
+    s.set_defaults(func=cmd_alert)
+    s = asub.add_parser("list", help="active alerts")
+    s.set_defaults(func=cmd_alert)
+    s = asub.add_parser("remove", help="remove an alert (appends a 'removed' entry)")
+    s.add_argument("alert_id")
+    s.set_defaults(func=cmd_alert)
 
     return p
 

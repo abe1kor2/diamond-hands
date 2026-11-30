@@ -17,4 +17,10 @@ Run `uv run dh watch` (scheduled runs: `uv run dh watch --quiet`, which prints o
 - Trailing lock-in: once up ≥ `rules.trailing_lock_in_after_gain_pct` (or after T1), `dh` proposes a higher stop: breakeven or the latest higher swing low. Stops never move down. The raise is logged only when the trader confirms: `uv run dh plan update TICKER --stop X --reason "..."`.
 - Out-by date reached.
 
+## The trader's own alerts
+- Add: `uv run dh alert add TICKER --close-below X | --close-above X | --below X | --above X | --move PCT [--note "..."]`
+- List: `uv run dh alert list` · Remove: `uv run dh alert remove ID` (appends a "removed" entry to `state/alerts.jsonl`; the original stays).
+- `dh watch` and `dh close-check` check them, and each fires once. Close variants (`--close-below`, `--close-above`) fire only on an official close; touch variants (`--below`, `--above`) say "touched (intraday)"; `--move` compares with the prior close.
+- No time-of-day or opening-bell alerts.
+
 Relay the new alerts as printed. If nothing new matched on a scheduled run, send nothing.

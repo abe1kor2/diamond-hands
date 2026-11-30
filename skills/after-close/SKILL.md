@@ -6,7 +6,7 @@ description: End-of-day check. Use for the scheduled after-close run or "how did
 # After close
 
 Run `uv run dh close-check`. It covers:
-1. Official closes vs close-based stops, T1 touches and out-by dates (`level-watch`).
+1. Official closes vs close-based stops, T1 touches and out-by dates (`level-watch`), plus the trader's own alerts (`dh alert`).
 2. Candle and volume flags for every plan and watchlist name (`analytics`).
 3. Trailing stop raises due (proposed; logged only when the trader confirms).
 4. Close cross-check between Nasdaq and Yahoo Finance for open positions (skipped, with the reason, when the second source doesn't answer).

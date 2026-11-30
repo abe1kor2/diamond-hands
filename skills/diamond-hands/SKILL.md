@@ -32,9 +32,10 @@ To look at a past day exactly as it was, put `--now 2026-11-27T16:05-05:00` (and
 | `dh plan update TICKER [--stop S] [--t1 T] [--out-by D] [--ack-earnings] --reason "..."` | New plan entry; lowering a stop needs `--override` |
 | `dh plan levels TICKER --entry X [--atr-mult 2] [--t1-r 1.5]` | Candidate stops and T1s measured against the trader's rules; picks none |
 | `dh plan drop TICKER --reason "..."` · `dh plan show [TICKER] [--history]` · `dh risk-card TICKER` | Plan management |
-| `dh watch [--quiet]` | Price vs stop/T1/trigger, fire-once alerts, paper fills |
+| `dh watch [--quiet]` | Price vs stop/T1/trigger, the trader's own alerts, fire-once alerts, paper fills |
+| `dh alert add TICKER --close-below X \| --close-above X \| --above X \| --below X \| --move PCT` · `dh alert list` · `dh alert remove ID` | The trader's own price alerts |
 | `dh analytics [TICKER ...]` | Volume, candles, trend, levels, ATR, RSI, relative strength |
-| `dh close-check` | Close-based stops, analytics flags, trailing proposals, price cross-check, paper scorecard |
+| `dh close-check` | Close-based stops, alerts, analytics flags, trailing proposals, price cross-check, paper scorecard, tomorrow's events |
 | `dh paper buy\|sell\|cancel\|process\|scorecard\|ledger` | Paper book |
 | `dh fx` | Bank of Canada USD/CAD |
 | `dh calendar [TICKER ...] [--days N] [--json]` | Earnings, ex-dividend dates, key economic releases, NYSE and TSX holidays and out-by dates, flagged when inside a hold |
@@ -61,7 +62,7 @@ None needed. Without a `config.yaml`, `dh` uses built-in defaults: the trading r
 | volume, candles, trend, moving averages, RSI, support/resistance | `analytics` |
 | an earnings report, the call, reported numbers, how the market is taking it | `earnings-recap` |
 | news, filings, CEO changes, lawsuits, analyst moves | `news-watch` |
-| where prices sit vs stops, targets, buy zones | `level-watch` |
+| where prices sit vs stops, targets, buy zones; "alert me when…" | `level-watch` |
 | a new trade idea, a plan, sizing, where a stop could go | `trade-plan` |
 | "I bought / I sold …" | `trade-log` |
 | how a setup has worked before, odds | `setup-odds` |
