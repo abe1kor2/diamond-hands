@@ -199,18 +199,32 @@ def live_bar(info_data: dict, chart: dict, day: date) -> Bar | None:
     return Bar(pts[0][0], day, pts[0][1], high, low, pts[-1][1], vol, "regular", provisional=True)
 
 
+def _historical(s: str, ac: str, start: date, end: date) -> list[Bar]:
+    payload = _json(
+        f"quote/{urlquote(s)}/historical",
+        {"assetclass": ac, "fromdate": start.isoformat(), "todate": end.isoformat(), "limit": 9999},
+        s,
+    )
+    rows = (((payload.get("data") or {}).get("tradesTable") or {}).get("rows")) or []
+    return [b for b in parse_historical(rows) if b.day <= end]
+
+
+def fetch_daily_range(symbol: str, start: date, end: date) -> Series:
+    """Official daily bars from `start` through `end` (no live bar), for incremental caches."""
+    s = symbol.upper()
+    _, ac = info(s)
+    bars = _historical(s, ac, start, end)
+    if not bars:
+        raise DataError(SOURCE, f"{s}: no daily bars {start} to {end}")
+    return Series(s, SOURCE, now_utc(), "USD", TZ_NAME, bars, {"assetclass": ac})
+
+
 def fetch_daily(symbol: str, years: int = 2, now: datetime | None = None) -> Series:
     now = now or now_utc()
     s = symbol.upper()
     d, ac = info(s)
     today = now.astimezone(ET).date()
-    payload = _json(
-        f"quote/{urlquote(s)}/historical",
-        {"assetclass": ac, "fromdate": (today - timedelta(days=365 * years + 7)).isoformat(), "todate": today.isoformat(), "limit": 9999},
-        s,
-    )
-    rows = (((payload.get("data") or {}).get("tradesTable") or {}).get("rows")) or []
-    bars = parse_historical(rows)
+    bars = _historical(s, ac, today - timedelta(days=365 * years + 7), today)
     if not bars:
         raise DataError(SOURCE, f"{s}: no daily bars")
     as_of = None

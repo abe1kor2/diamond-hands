@@ -16,6 +16,7 @@ from . import events as ev
 from . import financials as fin
 from . import news as nw
 from . import odds as od
+from . import scan as sc
 from . import setups as su
 from .alerts import Alert, Dispatcher
 from .analytics import Analytics, compute as compute_analytics, ext_hours_summary
@@ -1299,6 +1300,21 @@ def cmd_odds(app: App, args) -> int:
     return 0
 
 
+def cmd_scan(app: App, args) -> int:
+    names = [u.strip().lower() for u in args.universe.split(",") if u.strip()]
+    bad = [u for u in names if u not in (*sc.UNIVERSES, "watchlist")]
+    if bad:
+        return fail(f"unknown universe {', '.join(bad)}; use sp500, tsx60, watchlist")
+    setups = [args.setup] if args.setup else list(sc.ALL_SETUPS)
+    res = sc.run(app, names, setups, now_utc())
+    if args.json:
+        print(json.dumps(sc.to_dict(res), indent=2))
+        return 0
+    for line in sc.lines(res, setups, app.cfg.timezone):
+        print(line)
+    return 0
+
+
 # ---- parser ----------------------------------------------------------------
 
 
@@ -1515,6 +1531,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--years", type=int, default=3, help="years of daily history (default 3)")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_odds)
+
+    s = sub.add_parser("scan", help="which names matched daily setups today (facts, alphabetical, no ranking)")
+    s.add_argument("--universe", default="sp500,tsx60,watchlist", help="comma-separated: sp500, tsx60, watchlist (default: all three)")
+    s.add_argument("--setup", choices=sc.ALL_SETUPS, help="only this setup")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_scan)
 
     return p
 

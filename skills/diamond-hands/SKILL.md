@@ -42,6 +42,7 @@ To look at a past day exactly as it was, put `--now 2026-11-27T16:05-05:00` (and
 | `dh news [TICKER ...] [--hours 48] [--all] [--quiet]` | New SEC filings and headlines, tagged, with the price move and the plan |
 | `dh financials TICKER [--quarters 6]` | Reported revenue, margins, net income, diluted EPS, YoY and TTM from SEC XBRL |
 | `dh odds TICKER --close-above X \| --rule breakout20\|reclaim20\|oversold-bounce [--stop-pct 8 \| --stop-atr 2] [--t1-pct 10] [--hold-weeks 6] [--years 3]` | The trader's swing rules replayed on the ticker's daily history |
+| `dh scan [--universe sp500,tsx60,watchlist] [--setup NAME]` | Which names matched each daily setup, alphabetical |
 | `dh expected-move TICKER` | Options-implied move before an earnings report; saves a snapshot |
 | `dh reaction TICKER --peers A,B [--index QQQ] [--timing after-close\|before-open]` | Price reaction around the latest earnings report vs peers, the index and the saved implied move |
 
@@ -64,6 +65,7 @@ None needed. Without a `config.yaml`, `dh` uses built-in defaults: the trading r
 | a new trade idea, a plan, sizing, where a stop could go | `trade-plan` |
 | "I bought / I sold …" | `trade-log` |
 | how a setup has worked before, odds | `setup-odds` |
+| what's breaking out, what matched a setup today | `scanner` |
 | earnings dates, Fed/BoC, CPI, holidays, what's coming up, is the market open | `calendar` |
 | the virtual account | `paper-book` |
 | morning / after-close / weekly summaries | `morning-brief`, `after-close`, `weekly-review` |
@@ -87,5 +89,5 @@ Use: "matched your rule," "closed below," "touched," "is X% from," "volume was,"
 Avoid: "you should," "I recommend," "don't buy," "good entry," "looks weak," "bullish setup" (as a call), "guaranteed," "safe."
 
 ## Build status
-**Built:** holdings, earnings-recap, calendar, news-watch, trade-log, trade-plan, level-watch, analytics, paper-book, setup-odds, after-close.
+**Built:** holdings, earnings-recap, calendar, news-watch, trade-log, trade-plan, level-watch, analytics, paper-book, setup-odds, scanner, after-close.
 **Not built yet:** sentiment and market mood. When a request needs one of these, say "<sub-skill>: not built yet" and carry on with the rest. Don't fill in with web searches or estimates. (`earnings-recap` is the one sub-skill that reads the web, by design, under its own reading rules.)

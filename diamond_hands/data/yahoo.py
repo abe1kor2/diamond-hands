@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timezone
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
@@ -29,11 +29,19 @@ def yahoo_symbol(symbol: str) -> str:
 
 
 def fetch_chart(symbol: str, range_: str = "2y", interval: str = "1d", prepost: bool = False) -> Series:
-    r = get(
-        CHART_URL.format(symbol=quote(yahoo_symbol(symbol))),
-        SOURCE,
-        params={"range": range_, "interval": interval, "includePrePost": str(prepost).lower(), "events": "div,splits"},
-    )
+    params = {"range": range_, "interval": interval, "includePrePost": str(prepost).lower(), "events": "div,splits"}
+    return _chart(symbol, params, interval)
+
+
+def fetch_chart_range(symbol: str, start: date, end: date) -> Series:
+    """Daily bars from `start` through `end` (inclusive), for incremental caches."""
+    t0 = int(datetime.combine(start, time(0), timezone.utc).timestamp())
+    t1 = int(datetime.combine(end, time(23, 59), timezone.utc).timestamp())
+    return _chart(symbol, {"period1": t0, "period2": t1, "interval": "1d", "events": "div,splits"}, "1d")
+
+
+def _chart(symbol: str, params: dict, interval: str) -> Series:
+    r = get(CHART_URL.format(symbol=quote(yahoo_symbol(symbol))), SOURCE, params=params)
     try:
         payload = r.json()
     except ValueError as e:

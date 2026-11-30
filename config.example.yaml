@@ -90,3 +90,12 @@ alerts:
   big_candle_body_pct: 3.0
   sentiment_shift_flag: 20          # point swing in bull-bear score (sentiment module, planned)
   news_move_pct: 3                  # `dh news` marks MOVING at this % vs the prior close
+
+scan:                               # `dh scan` thresholds (daily bars)
+  flag_pole_pct: 10                 # bull flag: a rise of at least 10%...
+  flag_pole_max_sessions: 15        # ...within 15 sessions,
+  flag_min_sessions: 5              # then a 5-10 session range
+  flag_max_sessions: 10
+  flag_range_atr: 1.5               # no wider than 1.5x ATR(14)
+  throttle_seconds: 0.25            # pause between price requests
+  universe_max_age_days: 7          # reuse saved index member lists this long
