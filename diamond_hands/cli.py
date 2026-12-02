@@ -22,7 +22,7 @@ from . import setups as su
 from .alerts import KINDS as ALERT_KINDS, AdhocBook, Alert, Dispatcher, check_adhoc
 from .analytics import Analytics, compute as compute_analytics, ext_hours_summary
 from .config import ROOT, Config, ConfigError, data_home, infer_currency, is_canadian, legacy_data, load_config
-from .data import http, nasdaq, yahoo
+from .data import centralbanks, http, nasdaq, yahoo
 from .data.fx import FxConverter, usdcad
 from .data.http import DataError
 from .data.sec import SecClient
@@ -811,6 +811,18 @@ def _econ_events(start: date, end: date, countries: list[str]) -> tuple[list[ev.
     return ev.key_releases([r for day_rows in rows.values() for r in day_rows], countries), ([warn] if warn else []) + ev.missing_econ_days(missing, list(rows)) + gaps
 
 
+def _rate_decisions(start: date, end: date, countries: list[str]) -> tuple[list[ev.Event], list[str]]:
+    """Fed (and, in Canadian scope, BoC) decisions from the official schedules."""
+    out, gaps = [], []
+    sources = [centralbanks.fetch_fomc] + ([centralbanks.fetch_boc] if ev.CANADA in countries else [])
+    for fetch in sources:
+        try:
+            out += ev.central_bank_events(fetch(), start, end)
+        except DataError as e:
+            gaps.append(f"rate-decision schedule: {e}")
+    return out, gaps
+
+
 def _canadian_scope(cfg: Config, tickers: list[str]) -> bool:
     return cfg.base_currency == "CAD" or any(is_canadian(t) for t in tickers) or any(m.upper() == "TSX" for m in cfg.markets)
 
@@ -832,8 +844,9 @@ def build_calendar(app: App, tickers: list[str], start: date, end: date, macro: 
     countries = [ev.US] + ([ev.CANADA] if cfg.base_currency == "CAD" or any(is_canadian(t) for t in tickers) else [])
     if macro:
         found, g = _econ_events(start, end, countries)
-        events += found
-        gaps += g
+        official, g2 = _rate_decisions(start, end, countries)
+        events += ev.merge_official(found, official)
+        gaps += g + g2
     if canadian:
         gap = ev.tsx_early_close_gap(start, end)
         if gap:
@@ -855,7 +868,7 @@ def calendar_lines(data: dict, tz: str) -> list[str]:
     if data["no_dates"]:
         lines.append("No earnings date listed: " + "; ".join(data["no_dates"]) + ".")
     lines += data["gaps"]
-    used = {e.source for e in data["events"]}
+    used = {s for e in data["events"] for s in e.source.split("; ")}
     countries = data["countries"]
     notes = {
         nasdaq.ECON_SOURCE: f"{nasdaq.ECON_SOURCE} (key {' and '.join('US' if c == ev.US else c for c in countries)} releases only; its times are Eastern)",
@@ -864,6 +877,8 @@ def calendar_lines(data: dict, tz: str) -> list[str]:
         ev.TSX_EARLY_SOURCE: f"{ev.TSX_EARLY_SOURCE} (1:00 PM closes TSX lists year by year)",
         ev.YAHOO_DIVIDEND_SOURCE: f"{ev.YAHOO_DIVIDEND_SOURCE} (the ex-dividend date Yahoo lists; it gives no amount)",
         f"{nasdaq.SOURCE} earnings date": f"{nasdaq.SOURCE} earnings dates (from Zacks; marked expected until the company reports)",
+        centralbanks.FED_SOURCE: f"{centralbanks.FED_SOURCE} (federalreserve.gov; no time of day)",
+        centralbanks.BOC_SOURCE: f"{centralbanks.BOC_SOURCE} (bankofcanada.ca; no time of day)",
     }
     if used:
         lines.append("Sources: " + "; ".join(notes.get(s, s) for s in sorted(used)) + ".")

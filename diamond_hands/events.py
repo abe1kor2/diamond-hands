@@ -6,10 +6,11 @@ Pure functions over rows the data layer fetched, so every date traces to a sourc
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
+from .data.centralbanks import Meeting
 from .data.nasdaq import ECON_SOURCE, Dividend, EconRow
 from .earnings import TIMING_TEXT
 from .plans import Plan
@@ -309,6 +310,50 @@ def missing_econ_days(missing: list[date], listed: list[date]) -> list[str]:
         out.append(f"{ECON_SOURCE} returned no listing for {', '.join(long_day(d) for d in holes)}; key releases on those days may be missing.")
     if tail:
         out.append(f"{ECON_SOURCE}: no listings from {long_day(tail[0])} on.")
+    return out
+
+
+# ---------------------------------------------------------------- central-bank schedules
+
+RATE_DECISION = {"Fed": "US Fed rate decision", "BoC": "BoC rate decision"}
+
+
+def central_bank_events(meetings: list[Meeting], start: date, end: date) -> list[Event]:
+    """Rate decisions from the official schedules, untimed (the pages give no time of day).
+
+    The Fed says each meeting date is tentative until confirmed at the meeting before it, so a Fed date
+    whose preceding meeting hasn't happened by `start` is labelled tentative."""
+    out = []
+    by_bank: dict[str, list[Meeting]] = {}
+    for m in sorted(meetings, key=lambda m: m.day):
+        by_bank.setdefault(m.bank, []).append(m)
+    for bank, ms in by_bank.items():
+        for i, m in enumerate(ms):
+            if not start <= m.day <= end:
+                continue
+            bits = []
+            if m.first_day != m.day:
+                last = str(m.day.day) if m.day.month == m.first_day.month else fmt_day(m.day)
+                bits.append(f"meeting {fmt_day(m.first_day)} to {last}")
+            if m.detail:
+                bits.append(m.detail)
+            if bank == "Fed" and i > 0 and ms[i - 1].day >= start:
+                bits.append(f"date tentative until the {fmt_day(ms[i - 1].day)} meeting confirms it")
+            text = RATE_DECISION[bank] + (f" ({', '.join(bits)})" if bits else "")
+            out.append(Event(m.day, "release", text, m.source, _et(m.day, time(12, 0))))
+    return out
+
+
+def merge_official(events: list[Event], official: list[Event]) -> list[Event]:
+    """Add the official rate decisions. When Nasdaq lists the same decision that day, keep its time,
+    take the official wording, and cite both; when Nasdaq dropped the day, the official date stands alone."""
+    out = list(events)
+    for o in official:
+        i = next((i for i, e in enumerate(out) if e.kind == "release" and e.day == o.day and o.text.startswith(e.text)), None)
+        if i is None:
+            out.append(o)
+        else:
+            out[i] = replace(out[i], text=o.text, source=f"{out[i].source}; {o.source}")
     return out
 
 

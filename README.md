@@ -134,6 +134,7 @@ All of these are public and need no key.
 | SEC EDGAR | Filings for `/news` (8-K items, 6-K, 40-F, Form 4) and reported financials from XBRL company facts |
 | Company newsroom RSS | Optional extra headline feeds, set under `news_feeds:` in `config.yaml` |
 | Bank of Canada Valet | The official USD/CAD rate, used whenever CAD and USD are mixed |
+| Federal Reserve and Bank of Canada | Official rate-decision schedules for `/calendar`, so a decision shows even when the economic calendar misses the day |
 | Wikipedia | S&P 500 and S&P/TSX 60 member lists for `/scan`, saved and reused for 7 days |
 | NYSE and TSX | Holidays worked out from each exchange's standing rules. TSX early closes come from TSX's published calendar (2026–2027) |
 

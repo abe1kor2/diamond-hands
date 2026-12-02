@@ -34,6 +34,7 @@ HOST_LABELS = {
     "query2.finance.yahoo.com": "yahoo",
     "feeds.finance.yahoo.com": "yahoo-rss",
     "www.bankofcanada.ca": "boc",
+    "www.federalreserve.gov": "fed",
     "data.sec.gov": "sec",
     "www.sec.gov": "sec",
     "en.wikipedia.org": "wikipedia",
