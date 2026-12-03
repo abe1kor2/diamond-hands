@@ -126,6 +126,21 @@ def test_key_releases_group_and_filter():
     assert "Canada CPI" in [e.text for e in ev.key_releases(rows, [ev.US, ev.CANADA])]
 
 
+def test_conflicting_listed_times_stay_untimed_and_are_all_shown():
+    # Nasdaq listed the Jan 27, 2027 decision at 1:00 PM and the FOMC statement at 2:00 PM.
+    d = date(2027, 1, 27)
+    rows = [econ(d, "13:00", "United States", "Fed Interest Rate Decision"),
+            econ(d, "14:00", "United States", "FOMC Statement")]
+    (fed,) = ev.key_releases(rows, [ev.US])
+    assert fed.at is None and [t.time() for t in fed.times] == [time(13, 0), time(14, 0)]
+    (merged,) = ev.merge_official([fed], ev.central_bank_events([FED_DEC, FED_JAN], date(2027, 1, 1), d))
+    assert merged.times == fed.times
+    lines = ev.render([merged], d, d, "America/New_York")
+    assert lines[2] == ("            US Fed rate decision (meeting Jan 26 to 27)"
+                        " (time unclear: listed at 1:00 PM and 2:00 PM) [Nasdaq economic calendar; Federal Reserve FOMC calendar]")
+    assert merged.to_dict("America/New_York")["conflicting_times"] == ["1:00 PM EST", "2:00 PM EST"]
+
+
 def test_econ_date_check():
     thursday, wednesday, friday = date(2026, 12, 3), date(2026, 11, 25), date(2026, 12, 4)
     claims = lambda d: [econ(d, "08:30", "United States", "Initial Jobless Claims")]

@@ -62,11 +62,13 @@ class Event:
     at: datetime | None = None  # exact time, when the source gives one
     ticker: str | None = None
     note: str = ""  # how it touches the trader's plans
+    times: tuple[datetime, ...] = ()  # the source's listed times when they disagree; `at` is then None
 
     def to_dict(self, tz: str) -> dict:
         return {
             "day": self.day.isoformat(),
             "time": local(self.at, tz).strftime("%-I:%M %p %Z") if self.at else None,
+            "conflicting_times": [local(t, tz).strftime("%-I:%M %p %Z") for t in self.times],
             "kind": self.kind,
             "ticker": self.ticker,
             "text": self.text,
@@ -266,7 +268,9 @@ def market_status(market: str, at: datetime) -> tuple[bool, str]:
 
 
 def key_releases(rows: Iterable[EconRow], countries: Iterable[str]) -> list[Event]:
-    """One event per key-release group per day, at the group's earliest listed time."""
+    """One event per key-release group per day, at the group's listed time. When the group's listings
+    disagree (Nasdaq has put the Fed decision at 1:00 PM and the FOMC statement at 2:00 PM), no time is
+    chosen: the event is untimed and carries every listed time."""
     wanted = set(countries)
     groups: dict[tuple[date, str], list[EconRow]] = {}
     for r in rows:
@@ -278,7 +282,11 @@ def key_releases(rows: Iterable[EconRow], countries: Iterable[str]) -> list[Even
                 break
     out = []
     for (day, label), members in groups.items():
-        times = sorted(r.at for r in members if r.at)
+        times = sorted({r.at for r in members if r.at})
+        if len(times) > 1:
+            listed = tuple(_et(day, t) for t in times)
+            out.append(Event(day, "release", label, ECON_SOURCE, listed[0], None, times=listed))
+            continue
         at = _et(day, times[0]) if times else None
         out.append(Event(day, "release", label, ECON_SOURCE, at or _et(day, time(23, 58)), at))
     return out
@@ -445,7 +453,11 @@ def render(events: list[Event], start: date, end: date, tz: str) -> list[str]:
             day = e.day
             lines.append(long_day(day))
         clock = local(e.at, tz).strftime("%-I:%M %p") if e.at else ""
-        lines.append(f"  {clock:>8}  {e.text}" + (f" ({e.note})" if e.note else "") + f" [{e.source}]")
+        clash = ""
+        if e.times:
+            listed = [local(t, tz).strftime("%-I:%M %p") for t in e.times]
+            clash = f" (time unclear: listed at {', '.join(listed[:-1])} and {listed[-1]})"
+        lines.append(f"  {clock:>8}  {e.text}" + (f" ({e.note})" if e.note else "") + clash + f" [{e.source}]")
     later = sorted((e for e in events if e.day > end and "inside your" in e.note), key=lambda e: (e.day, e.sort_at))
     if later:
         lines.append("Later, inside a hold:")
